@@ -1,0 +1,118 @@
+// Microphone and pitch detection. Audio is analysed here and never sent anywhere.
+
+export const hzToMidi = (hz) => 69 + 12 * Math.log2(hz / 440);
+
+// McLeod pitch method: normalised autocorrelation, first strong peak.
+export function detectPitch(buf, rate, min = 75, max = 1100) {
+  const lo = Math.floor(rate / max), hi = Math.min(Math.ceil(rate / min), buf.length >> 1);
+  const W = buf.length - hi;
+  const nsdf = detectPitch.tmp?.length === hi + 2 ? detectPitch.tmp : (detectPitch.tmp = new Float32Array(hi + 2));
+  let best = 0;
+  for (let tau = lo - 1; tau <= hi; tau++) {
+    let ac = 0, m = 0;
+    for (let i = 0; i < W; i++) { const a = buf[i], b = buf[i + tau]; ac += a * b; m += a * a + b * b; }
+    nsdf[tau] = m > 0 ? (2 * ac) / m : 0;
+    if (nsdf[tau] > best) best = nsdf[tau];
+  }
+  if (best < 0.72) return null;
+  for (let tau = lo; tau < hi; tau++) {
+    const y = nsdf[tau];
+    if (y >= best * 0.9 && y >= nsdf[tau - 1] && y > nsdf[tau + 1]) {
+      const a = nsdf[tau - 1], c = nsdf[tau + 1], d = a - 2 * y + c;
+      return rate / (tau + (d ? (a - c) / (2 * d) : 0));
+    }
+  }
+  return null;
+}
+
+const goertzel = (buf, from, rate, hz) => {
+  const k = 2 * Math.cos((2 * Math.PI * hz) / rate);
+  let a = 0, b = 0;
+  for (let i = from; i < buf.length; i++) { const s = buf[i] + k * a - b; b = a; a = s; }
+  return Math.sqrt(Math.max(0, a * a + b * b - k * a * b)) / (buf.length - from);
+};
+
+export const SYNC_HZ = 1760;
+
+export class Mic {
+  constructor(onFrame) {
+    this.onFrame = onFrame;   // ({t, pitch, rms}) with t = performance.now() at the middle of the sample
+    this.floor = 0.006;       // quietest sound that ever counts as singing
+    this.gate = this.floor;
+    this.bleed = null;
+  }
+
+  async start() {
+    if (!navigator.mediaDevices?.getUserMedia) throw Object.assign(new Error('insecure'), { name: 'InsecureContext' });
+    const Ctx = window.AudioContext || window.webkitAudioContext;
+    this.ctx = new Ctx({ latencyHint: 'interactive' });
+    this.ctx.resume();
+    // Phone "voice call" processing cuts out sung notes, so ask for the raw signal.
+    this.stream = await navigator.mediaDevices.getUserMedia({
+      audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 1 },
+    });
+    await this.ctx.resume();
+    this.an = this.ctx.createAnalyser();
+    this.an.fftSize = 2048;
+    this.src = this.ctx.createMediaStreamSource(this.stream);
+    this.src.connect(this.an);
+    this.buf = new Float32Array(2048);
+    this.timer = setInterval(() => this.tick(), 30);
+  }
+
+  tick() {
+    if (this.ctx.state !== 'running') { this.ctx.resume?.(); return; }
+    this.an.getFloatTimeDomainData(this.buf);
+    let sum = 0;
+    for (const v of this.buf) sum += v * v;
+    const rms = Math.sqrt(sum / this.buf.length);
+    if (this.bleed) this.bleed.push(rms);
+    const hz = rms > this.gate ? detectPitch(this.buf, this.ctx.sampleRate) : null;
+    const t = performance.now() - (this.buf.length / 2 / this.ctx.sampleRate) * 1000;
+    this.onFrame({ t, pitch: hz ? hzToMidi(hz) : null, rms });
+  }
+
+  // During the intro nobody sings, so whatever we hear is the TV. Only count
+  // sound clearly louder than that, or the TV would score points by itself.
+  startBleed() { this.bleed = []; this.gate = this.floor; }
+  endBleed() {
+    const b = (this.bleed || []).sort((x, y) => x - y);
+    this.bleed = null;
+    if (b.length > 10) this.gate = Math.min(0.12, Math.max(this.floor, b[Math.floor(b.length * 0.9)] * 1.5));
+  }
+
+  // Listen for the TV's beeps. times: when each was played, on our clock.
+  // Resolves to the median delay in ms, or null if they weren't heard clearly.
+  async measureDelay(times) {
+    const trace = [], small = new Float32Array(this.an.fftSize);
+    const id = setInterval(() => {
+      this.an.getFloatTimeDomainData(small);
+      trace.push([performance.now(), goertzel(small, small.length - 512, this.ctx.sampleRate, SYNC_HZ)]);
+    }, 8);
+    await new Promise((r) => setTimeout(r, Math.max(0, times.at(-1) + 750 - performance.now())));
+    clearInterval(id);
+    return delayFromTrace(trace, times);
+  }
+
+  stop() {
+    clearInterval(this.timer);
+    this.stream?.getTracks().forEach((t) => t.stop());
+    this.ctx?.close();
+  }
+}
+
+export function delayFromTrace(trace, times) {
+  const sorted = trace.map((x) => x[1]).sort((a, b) => a - b);
+  const quiet = sorted[Math.floor(sorted.length * 0.4)] || 0;
+  const delays = [];
+  for (const t0 of times) {
+    const win = trace.filter(([t]) => t >= t0 - 5 && t <= t0 + 700);
+    const peak = Math.max(0, ...win.map((x) => x[1]));
+    if (peak < 2e-4 || peak < quiet * 5) continue;
+    delays.push(win.find((x) => x[1] >= peak * 0.4)[0] - t0);
+  }
+  if (delays.length < 3) return null;
+  delays.sort((a, b) => a - b);
+  const mid = delays[delays.length >> 1];
+  return delays.filter((d) => Math.abs(d - mid) < 45).length >= 3 ? Math.max(0, mid) : null;
+}

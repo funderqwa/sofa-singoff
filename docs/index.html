@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Sofa Sing-Off</title>
+<meta name="description" content="A karaoke contest for the living room. The TV shows the song, everyone's phone is a microphone.">
+<link rel="icon" href="icon.svg">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body class="tv" data-screen="lobby">
+
+<main id="lobby">
+  <header>
+    <h1>Sofa Sing-Off</h1>
+    <p>Your phone is the microphone. Best voice on the sofa wins.</p>
+  </header>
+
+  <section class="ticket" aria-label="Join">
+    <div id="qr"></div>
+    <div>
+      <h2>Scan to sing</h2>
+      <p>Room code</p>
+      <strong id="code">····</strong>
+      <p id="joinUrl"></p>
+      <p id="net" role="status">Opening the room…</p>
+    </div>
+  </section>
+
+  <section class="singers" aria-label="Singers">
+    <h2>Singers</h2>
+    <ul id="players"></ul>
+    <p id="noPlayers">Nobody yet. Scan the code with your phone camera.</p>
+    <div class="row">
+      <button id="localMic" type="button">Sing into this computer</button>
+      <button id="sync" type="button">Sync the sound</button>
+    </div>
+    <p id="syncMsg" role="status"></p>
+  </section>
+
+  <section class="songs" aria-label="Songs">
+    <div class="row between">
+      <h2>Songs</h2>
+      <button id="addSongs" type="button">Add my songs</button>
+      <input id="files" type="file" multiple hidden accept=".txt,audio/*,.mp3,.m4a,.ogg,.opus,.wav,.flac">
+    </div>
+    <ul id="songList"></ul>
+    <p id="songMsg" role="status"></p>
+  </section>
+
+  <footer>
+    <label>Difficulty
+      <select id="level"><option value="easy">Easy</option><option value="medium">Medium</option><option value="hard">Hard</option></select>
+    </label>
+    <label>Music <input id="volBand" type="range" min="0" max="100" value="85"></label>
+    <label>Guide tune <input id="volGuide" type="range" min="0" max="100" value="35"></label>
+    <button id="start" class="go" type="button">Start the song</button>
+  </footer>
+</main>
+
+<main id="stage" hidden>
+  <div id="stageTop"><b id="nowTitle"></b><span id="nowArtist"></span><button id="stop" type="button">Stop</button></div>
+  <canvas id="lanes"></canvas>
+  <div id="lyrics"><p id="line1"></p><p id="line2"></p><i id="bar"></i></div>
+  <div id="count" aria-hidden="true"></div>
+</main>
+
+<main id="results" hidden>
+  <h1 id="winner"></h1>
+  <p id="resSong"></p>
+  <ol id="podium"></ol>
+  <div class="row"><button id="again" type="button">Sing it again</button><button id="next" class="go" type="button">Choose another song</button></div>
+</main>
+
+<script src="vendor/peerjs.min.js"></script>
+<script src="vendor/qrcode.js"></script>
+<script type="module" src="js/tv.js"></script>
+</body>
+</html>
