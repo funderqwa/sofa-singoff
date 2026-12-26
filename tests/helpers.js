@@ -42,7 +42,7 @@ export const page = async (opts, name) => {
     Object.defineProperty(navigator.mediaDevices, 'getUserMedia', { value: get });
   }, PORT + 1000);
   p.on('pageerror', (e) => errors.push(`${name}: ${e.message}`));
-  p.on('console', (m) => { if (m.type() === 'error' && !/ERR_INTERNET_DISCONNECTED/.test(m.text())) errors.push(`${name}: ${m.text()}`); });
+  p.on('console', (m) => { if (m.type() === 'error' && !/ERR_INTERNET_DISCONNECTED|status of 401/.test(m.text())) errors.push(`${name}: ${m.text()}`); });
   return p;
 };
 export const check = (ok, what) => { console.log(ok ? 'ok  ' : 'FAIL', what); if (!ok) process.exitCode = 1; };

@@ -44,6 +44,11 @@
       <button id="addSongs" type="button">Add my songs</button>
       <input id="files" type="file" multiple hidden accept=".txt,audio/*,.mp3,.m4a,.ogg,.opus,.wav,.flac">
     </div>
+    <form class="yt" id="ytForm">
+      <input id="ytLink" type="text" inputmode="url" autocomplete="off" placeholder="Paste a YouTube karaoke link" aria-label="YouTube karaoke link">
+      <button id="ytAdd">Add</button>
+      <a href="https://www.youtube.com/results?search_query=80s+karaoke" target="_blank" rel="noopener">Find 80s karaoke on YouTube</a>
+    </form>
     <ul id="songList"></ul>
     <p id="songMsg" role="status"></p>
   </section>
@@ -59,7 +64,8 @@
 </main>
 
 <main id="stage" hidden>
-  <div id="stageTop"><b id="nowTitle"></b><span id="nowArtist"></span><button id="stop" type="button">Stop</button></div>
+  <div id="stageTop"><b id="nowTitle"></b><span id="nowArtist"></span><button id="finish" type="button" hidden>Finish and score</button><button id="stop" type="button">Stop</button></div>
+  <div id="video" hidden></div>
   <canvas id="lanes"></canvas>
   <div id="lyrics"><p id="line1"></p><p id="line2"></p><i id="bar"></i></div>
   <div id="count" aria-hidden="true"></div>

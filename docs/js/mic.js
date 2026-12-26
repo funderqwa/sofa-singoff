@@ -75,10 +75,10 @@ export class Mic {
   // During the intro nobody sings, so whatever we hear is the TV. Only count
   // sound clearly louder than that, or the TV would score points by itself.
   startBleed() { this.bleed = []; this.gate = this.floor; }
-  endBleed() {
+  endBleed(times = 1.5) {
     const b = (this.bleed || []).sort((x, y) => x - y);
     this.bleed = null;
-    if (b.length > 10) this.gate = Math.min(0.12, Math.max(this.floor, b[Math.floor(b.length * 0.9)] * 1.5));
+    if (b.length > 10) this.gate = Math.min(0.12, Math.max(this.floor, b[Math.floor(b.length * 0.9)] * times));
   }
 
   // Listen for the TV's beeps. times: when each was played, on our clock.

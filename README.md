@@ -19,6 +19,13 @@ server or keys, so any static host works.
 
 Keep the TV volume moderate: phones ignore sound that is only as loud as the TV was during the intro.
 
+## YouTube karaoke
+
+Paste a link to a karaoke video on the TV or on any phone. It plays in YouTube's own player and the link is kept in the
+TV's browser. The phones listen for the first 8 seconds to learn how loud the music is, so don't sing yet. The game can't know a
+video's tune, so it scores steady, in-tune singing and how much of the song you sang. **Finish and score** ends early.
+Some videos can't be played on other sites; the game says so when you add them.
+
 ## Your own songs
 
 **Add my songs** takes songs in the UltraStar format: the `.txt` and its audio file, selected together.
@@ -26,7 +33,7 @@ They stay in that browser and are not uploaded.
 
 ## Scoring
 
-Up to 9,000 for notes and 1,000 for finishing lines well. Gold notes count double. Octaves don't matter.
+Built-in and UltraStar songs: up to 9,000 for notes and 1,000 for finishing lines well. Gold notes count double. Octaves don't matter.
 
 ## How phones reach the TV
 

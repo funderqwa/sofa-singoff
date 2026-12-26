@@ -5,7 +5,7 @@ const $ = (id) => document.getElementById(id);
 const store = (k, v) => { try { return v === undefined ? localStorage.getItem(k) : localStorage.setItem(k, v); } catch { return null; } };
 
 let mic, peer, conn, code = '', offset = null, bestRtt = Infinity, retry = 0, wake;
-let singing = false, bleedUntil = 0, queue = [], lobby = null, out = false;
+let singing = false, bleedUntil = 0, video = false, queue = [], lobby = null, out = false;
 let myId = store('sofa-id');
 if (!myId) { myId = crypto.randomUUID?.() || String(Math.random()).slice(2); store('sofa-id', myId); }
 
@@ -107,15 +107,17 @@ function onMessage(m) {
     case 'full': conn = null; peer.destroy(); $('joinBtn').disabled = false; show('join'); say('This room already has 8 singers.', true); break;
     case 'kick': conn = null; peer.destroy(); $('joinBtn').disabled = false; show('join'); say('The TV took you off the list. Join again any time.'); break;
     case 'lobby': lobby = m; drawLobby(); break;
+    case 'note': $('ytMsg').textContent = m.text; $('ytAdd').disabled = false; if (m.ok) $('ytLink').value = ''; break;
     case 'sync': runSync(m.times); break;
     case 'song':
       singing = true;
       queue = [];
       bleedUntil = m.firstNote;
-      if (m.firstNote - tvNow() > 900) mic.startBleed(); else bleedUntil = 0;
+      video = !!m.video;
+      if (m.firstNote - tvNow() > 900) mic.startBleed(); else { bleedUntil = 0; if (m.gate > 0) mic.gate = m.gate; }
       $('singSong').textContent = m.title;
       $('score').textContent = '0';
-      $('word').textContent = 'Hold the phone close, like a real mic';
+      $('word').textContent = video && bleedUntil ? "Don't sing yet: listening to the music…" : 'Hold the phone close, like a real mic';
       show('sing');
       break;
     case 'live':
@@ -138,7 +140,12 @@ const tvNow = () => performance.now() + (offset ?? 0);
 function onFrame({ t, pitch, rms }) {
   const el = document.body.dataset.screen === 'sing' ? $('sing') : $('wait');
   el.style.setProperty('--v', (0.62 + Math.min(0.38, rms * 3) + (pitch ? 0.08 : 0)).toFixed(3));
-  if (bleedUntil && tvNow() > bleedUntil - 250) { bleedUntil = 0; mic.endBleed(); }
+  if (bleedUntil && tvNow() > bleedUntil - 250) {
+    bleedUntil = 0;
+    mic.endBleed(video ? 1.8 : 1.5);
+    send({ k: 'gate', g: mic.gate });
+    if (video) $('word').textContent = 'Now sing! Hold the phone close';
+  }
   if (offset === null) return;
   queue.push([Math.round(t + offset), pitch === null ? null : Math.round(pitch * 100) / 100, Math.round(rms * 1000) / 1000]);
   // While singing, send every 60 ms; in the lobby only the level meter needs it.
@@ -166,6 +173,12 @@ function drawLobby() {
   $('sit').textContent = out ? "I'm singing the next one" : 'Sit this one out';
   $('go').disabled = !lobby.ready;
 }
+$('ytForm').onsubmit = (e) => {
+  e.preventDefault();
+  if (!$('ytLink').value.trim()) return;
+  $('ytMsg').textContent = 'Checking the video…';
+  send({ k: 'yt', url: $('ytLink').value.trim().slice(0, 500) });
+};
 $('sit').onclick = () => send({ k: 'out', out: !out });
 $('go').onclick = () => send({ k: 'start' });
 $('back').onclick = () => { show('wait'); send({ k: 'next' }); };

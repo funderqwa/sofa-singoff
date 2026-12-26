@@ -1,18 +1,21 @@
 import { builtinSongs } from './songs.js';
 import { renderSong } from './synth.js';
-import { Scorer, title as rankTitle, word } from './scoring.js';
+import { Scorer, VoiceScorer, title as rankTitle, word } from './scoring.js';
 import { readFiles, saveSong, deleteSong, loadSaved } from './ultrastar.js';
 import { Mic, SYNC_HZ } from './mic.js';
-import { drawStage } from './stage.js';
+import { drawStage, drawVoices } from './stage.js';
+import { lookUp, openPlayer } from './youtube.js';
 import { makePeer, newCode, peerId } from './net.js';
 
 const $ = (id) => document.getElementById(id);
 const COLORS = ['#54c7ff', '#ffc83d', '#6be39a', '#ff8fc0', '#ff9a4d', '#c3a6ff', '#fff1d6', '#c6e94a'];
+const LISTEN = 8000; // ms at the start of a video when phones measure how loud the TV is
 const MAX = 8, DEFAULT_DELAY = 140; // ms from the TV's speakers to a phone's reading, until measured
 const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
 const mem = (k, v) => { try { return v === undefined ? JSON.parse(localStorage.getItem('sofa-' + k)) : localStorage.setItem('sofa-' + k, JSON.stringify(v)); } catch { return null; } };
 
-let songs = builtinSongs(), selected = songs[0].id, code, peer, ctx, bandGain, guideGain, game = null, screen = 'lobby', starting = false;
+const savedVideos = mem('youtube');
+let songs = [...(Array.isArray(savedVideos) ? savedVideos : []), ...builtinSongs()], selected = songs[0].id, code, peer, ctx, bandGain, guideGain, game = null, screen = 'lobby', starting = false;
 const players = new Map(); // id -> {id, name, color, conn, out, delay, wins, total, level}
 const now = () => performance.now();
 
@@ -28,6 +31,7 @@ function audio() {
 }
 function volumes() {
   if (ctx) { bandGain.gain.value = $('volBand').value / 100; guideGain.gain.value = $('volGuide').value / 100; }
+  game?.player?.setVolume?.(Number($('volBand').value));
   mem('vol', [$('volBand').value, $('volGuide').value]);
 }
 const vol = mem('vol');
@@ -87,7 +91,7 @@ function accept(conn) {
       me.name = cleanName(m.name, me);
       const playing = game?.entries.has(id);
       conn.send({ k: 'welcome', name: me.name, color: me.color, playing });
-      if (playing) conn.send(songMessage());
+      if (playing && (!game.video || game.begun)) conn.send(songMessage(me));
       return broadcast();
     }
     if (me && me.conn === conn) fromPhone(me, m);
@@ -110,6 +114,8 @@ function fromPhone(p, m) {
   if (m.k === 'f' && Array.isArray(m.f)) {
     for (const f of m.f.slice(0, 20)) if (Array.isArray(f)) frame(p, Number(f[0]), f[1] === null ? null : Number(f[1]), Number(f[2]) || 0);
   } else if (m.k === 'synced') synced(p, m.delay);
+  else if (m.k === 'gate') p.gate = Number(m.g) || 0;
+  else if (m.k === 'yt') addVideo(m.url).then((r) => { if (p.conn?.open) p.conn.send({ k: 'note', ...r }); });
   else if (m.k === 'next' && screen === 'results') showLobby();
   else if (screen !== 'lobby') return;
   else if (m.k === 'pick' && songs.some((s) => s.id === m.id)) { selected = m.id; broadcast(); }
@@ -154,10 +160,32 @@ function drawSongs() {
     const b = el('button', { type: 'button', className: 'song', onclick: () => { selected = s.id; broadcast(); } }, el('b', { textContent: s.title }), el('span', { textContent: s.artist }));
     b.setAttribute('aria-pressed', s.id === selected);
     const li = el('li', {}, b);
-    if (!s.builtin) li.append(el('button', { type: 'button', className: 'del', textContent: '×', ariaLabel: `Remove ${s.title}`, onclick: () => { deleteSong(s.id).catch(() => {}); songs = songs.filter((x) => x !== s); if (selected === s.id) selected = songs[0].id; broadcast(); } }));
+    if (!s.builtin) li.append(el('button', { type: 'button', className: 'del', textContent: '×', ariaLabel: `Remove ${s.title}`, onclick: () => { songs = songs.filter((x) => x !== s); if (s.yt) keepVideos(); else deleteSong(s.id).catch(() => {}); if (selected === s.id) selected = songs[0].id; broadcast(); } }));
     return li;
   }));
 }
+const keepVideos = () => mem('youtube', songs.filter((s) => s.yt));
+async function addVideo(link) {
+  try {
+    if (songs.filter((s) => s.yt).length >= 100) throw new Error('The list is full. Remove some videos first.');
+    const s = await lookUp(link);
+    songs = [s, ...songs.filter((x) => x.id !== s.id)];
+    if (screen === 'lobby') selected = s.id;
+    keepVideos();
+    broadcast();
+    return { ok: true, text: `Added ${s.title}` };
+  } catch (e) { return { ok: false, text: e.message }; }
+}
+$('ytForm').onsubmit = async (e) => {
+  e.preventDefault();
+  if (!$('ytLink').value.trim()) return;
+  $('ytAdd').disabled = true;
+  $('songMsg').textContent = 'Checking the video…';
+  const r = await addVideo($('ytLink').value);
+  $('songMsg').textContent = r.text;
+  if (r.ok) $('ytLink').value = '';
+  $('ytAdd').disabled = false;
+};
 async function addFiles(files) {
   const { songs: got, problems } = await readFiles(files);
   for (const s of got) {
@@ -236,7 +264,7 @@ function go(name) {
   document.body.dataset.screen = name;
   for (const s of ['lobby', 'stage', 'results']) $(s).hidden = s !== name;
 }
-const songMessage = () => ({ k: 'song', title: game.song.title, firstNote: game.t0 + game.song.lines[0].start * 1000 });
+const songMessage = (p) => ({ k: 'song', title: game.song.title, video: !!game.video, gate: p?.gate, firstNote: game.video ? game.begun + LISTEN : game.t0 + game.song.lines[0].start * 1000 });
 
 async function start() {
   if (starting || screen === 'stage' || !active().length) return;
@@ -245,6 +273,8 @@ async function start() {
   $('start').disabled = true;
   $('start').textContent = 'Getting ready…';
   try {
+    for (const p of players.values()) p.gate = 0;
+    if (song.yt) return await startVideo(song);
     await audio();
     let buf = song.cache;
     if (!buf) {
@@ -267,6 +297,7 @@ async function start() {
     };
     $('nowTitle').textContent = song.title;
     $('nowArtist').textContent = song.artist;
+    layout(false);
     go('stage');
     for (const { p } of game.entries.values()) {
       if (p.mic) { p.mic.startBleed(); p.bleed = true; } else p.conn?.send(songMessage());
@@ -274,7 +305,8 @@ async function start() {
     requestAnimationFrame(tick);
   } catch (e) {
     console.error(e);
-    $('songMsg').textContent = `Could not play ${song.title}. The audio file may be in a format this browser can't read.`;
+    $('songMsg').textContent = `Could not play ${song.title}. ${song.yt ? e.message : "The audio file may be in a format this browser can't read."}`;
+    showLobby();
     game = null;
   } finally {
     starting = false;
@@ -283,10 +315,78 @@ async function start() {
   }
 }
 
+function layout(video) {
+  document.body.classList.toggle('video', video);
+  $('video').hidden = $('finish').hidden = !video;
+  $('lyrics').hidden = video;
+  $('count').textContent = '';
+}
+async function startVideo(song) {
+  const g = (game = {
+    song, video: true, nodes: [], begun: 0, pos: 0, moved: 0, running: false, asked: now(),
+    entries: new Map(active().slice(0, MAX).map((p) => [p.id, { p, scorer: new VoiceScorer($('level').value), trail: [], pop: null, shown: 0, score: 0 }])),
+  });
+  $('nowTitle').textContent = song.title;
+  $('nowArtist').textContent = '';
+  layout(true);
+  go('stage');
+  const player = await openPlayer($('video'), song.yt, {
+    volume: Number($('volBand').value),
+    ended: () => { if (game === g) finish(); },
+    failed: (why) => { if (game === g) { showLobby(); $('songMsg').textContent = `${song.title}: ${why}`; } },
+  });
+  if (game !== g) return player.destroy(); // stopped while it was loading
+  g.player = player;
+  requestAnimationFrame(tickVideo);
+}
+function tickVideo() {
+  const g = game;
+  if (!g?.video) return;
+  const T = now(), pos = g.player.getCurrentTime?.() ?? 0;
+  if (pos !== g.pos) { g.pos = pos; g.moved = T; }
+  g.running = g.player.getPlayerState?.() === 1 && pos > 0 && T - g.moved < 1000; // not in ads, pauses or buffering
+  if (g.running && !g.begun) {
+    g.begun = T;
+    for (const { p } of g.entries.values()) {
+      if (p.mic) { p.mic.startBleed(); p.bleed = true; } else if (p.conn?.open) p.conn.send(songMessage(p));
+    }
+  }
+  const t = g.begun ? (T - g.begun) / 1000 : 0, list = [...g.entries.values()];
+  $('nowArtist').textContent = !g.begun ? (T - g.asked > 6000 ? "If the video hasn't started, press play on it" : 'Loading the video…') : T < g.begun + LISTEN ? "Don't sing yet: the phones are listening to the music" : '';
+  const longest = Math.max(...list.map((e) => e.scorer.voiced));
+  for (const e of list) {
+    if (e.p.bleed && T > g.begun + LISTEN - 250) { e.p.mic?.endBleed(1.8); e.p.bleed = false; }
+    const r = e.scorer.check(t);
+    if (r) e.pop = { ...r, at: t };
+    e.score = e.scorer.score(g.player.getDuration?.() || 240, longest);
+    if (r || (e.score !== e.sent && t - (e.sentAt ?? -9) > 0.4)) {
+      e.sent = e.score; e.sentAt = t;
+      if (e.p.conn?.open) e.p.conn.send({ k: 'live', score: e.score, word: r?.word });
+    }
+    e.shown += (e.score - e.shown) * 0.15;
+    e.trail = e.trail.filter((x) => x[0] > t - 6.2);
+  }
+  drawVoices($('lanes'), g, t);
+  requestAnimationFrame(tickVideo);
+}
+// How each singer did, in the same shape for both kinds of song.
+function outcome(g) {
+  const list = [...g.entries.values()];
+  if (!g.video) return list.map((e) => { e.scorer.closeLines(Infinity); const r = e.scorer.ratings; return { p: e.p, score: e.scorer.score, detail: `${r.filter((a) => word(a) === 'Perfect!').length} of ${r.length} lines perfect` }; });
+  const longest = Math.max(...list.map((e) => e.scorer.voiced));
+  return list.map((e) => { const s = Math.round(e.scorer.voiced); return { p: e.p, score: e.scorer.score(g.pos, longest), detail: `${Math.round(e.scorer.accuracy * 100)}% in tune, sang for ${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}` }; });
+}
+
 function frame(p, t, pitch, rms) {
   p.level = rms;
   const e = game?.entries.get(p.id);
   if (!e || !Number.isFinite(t) || (pitch !== null && !(pitch > 20 && pitch < 110))) return;
+  if (game.video) {
+    if (!game.running || t < game.begun + LISTEN) return;
+    const r = e.scorer.frame((t - game.begun) / 1000, pitch);
+    if (r) e.trail.push([(t - game.begun) / 1000, r.pitch, r.dt, r.q]);
+    return;
+  }
   const s = (t - game.t0 - (p.delay ?? DEFAULT_DELAY)) / 1000;
   const r = e.scorer.frame(s, pitch);
   if (!r) return;
@@ -297,7 +397,7 @@ function frame(p, t, pitch, rms) {
 }
 
 function tick() {
-  if (!game) return;
+  if (!game || game.video) return;
   const g = game, t = ctx.currentTime - g.at;
   g.t0 += (now() - t * 1000 - g.t0) * 0.05; // follow the sound card's clock
   for (const e of g.entries.values()) {
@@ -337,12 +437,15 @@ function lyrics(t) {
 
 function halt() {
   game?.nodes.forEach((n) => { try { n.stop(); } catch { /* already ended */ } });
+  try { game?.player?.destroy(); } catch { /* already gone */ }
+  $('video').replaceChildren();
 }
 function finish() {
   const g = game;
+  if (g.video) g.pos = g.player?.getCurrentTime?.() || g.pos;
   halt();
-  for (const e of g.entries.values()) e.scorer.closeLines(Infinity);
-  const list = [...g.entries.values()].map((e) => ({ ...e, score: e.scorer.score })).sort((a, b) => b.score - a.score);
+  for (const e of g.entries.values()) if (e.p.bleed) { e.p.mic?.endBleed(); e.p.bleed = false; }
+  const list = outcome(g).sort((a, b) => b.score - a.score);
   game = null;
   const top = list[0].score, winners = list.filter((x) => x.score === top);
   list.forEach((e) => {
@@ -354,9 +457,8 @@ function finish() {
   $('winner').textContent = !top ? 'Nobody sang!' : list.length === 1 ? rankTitle(top) : winners.length > 1 ? "It's a tie!" : `${list[0].p.name} wins!`;
   $('resSong').textContent = `${g.song.title}, ${$('level').selectedOptions[0].textContent.toLowerCase()}`;
   $('podium').replaceChildren(...list.map((e) => {
-    const best = e.scorer.ratings.filter((a) => word(a) === 'Perfect!').length;
     const li = el('li', {}, el('span', { className: 'n', textContent: e.rank }), el('b', { textContent: e.p.name }),
-      el('small', { textContent: `${rankTitle(e.score)}, ${best} of ${e.scorer.ratings.length} lines perfect` }), el('span', { className: 's', textContent: e.score.toLocaleString() }), el('i'));
+      el('small', { textContent: `${rankTitle(e.score)}, ${e.detail}` }), el('span', { className: 's', textContent: e.score.toLocaleString() }), el('i'));
     li.style.setProperty('--c', e.p.color);
     li.lastChild.style.width = `${e.score / 100}%`;
     return li;
@@ -374,6 +476,7 @@ function showLobby() {
 }
 
 $('start').onclick = start;
+$('finish').onclick = () => { if (game?.begun) finish(); };
 $('stop').onclick = $('next').onclick = showLobby;
 $('again').onclick = () => { if (active().length) start(); else showLobby(); };
 addEventListener('keydown', (e) => {
@@ -394,4 +497,4 @@ broadcast();
 loadSaved().then((s) => { if (s.length) { songs = [...s, ...songs]; broadcast(); } }).catch(() => {});
 
 // Read-only peek for the automated tests.
-window.sofa = { get game() { return game && { t0: game.t0 + performance.timeOrigin, notes: game.song.notes.map(({ start, dur, midi }) => ({ start, dur, midi })), intro: game.song.introNotes }; } };
+window.sofa = { get game() { return game && { t0: game.t0 + performance.timeOrigin, video: game.video, begun: game.begun && game.begun + performance.timeOrigin, notes: (game.song.notes || []).map(({ start, dur, midi }) => ({ start, dur, midi })), intro: game.song.introNotes }; } };

@@ -101,3 +101,50 @@ export function drawStage(cv, game, t) {
     c.restore();
   });
 }
+
+// YouTube songs: the video has the lyrics, so each singer gets a small live pitch trace.
+export function drawVoices(cv, game, t) {
+  const dpr = Math.min(devicePixelRatio || 1, 2), W = cv.clientWidth, H = cv.clientHeight;
+  if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); }
+  const c = cv.getContext('2d');
+  c.setTransform(dpr, 0, 0, dpr, 0, 0);
+  c.fillStyle = '#2a0810';
+  c.fillRect(0, 0, W, H);
+  const list = [...game.entries.values()], rows = list.length > 4 ? 2 : 1, cols = Math.ceil(list.length / rows);
+  const w = W / cols, h = H / rows, best = Math.max(...list.map((e) => e.score));
+  list.forEach((e, i) => {
+    const x0 = (i % cols) * w, y0 = Math.floor(i / cols) * h, head = Math.max(26, Math.min(48, h * 0.3)), fs = Math.min(head * 0.62, w / 13);
+    const top = y0 + head, body = h - head - 6, color = e.p.color, last = e.trail.at(-1);
+    if (last) e.mid = e.mid === undefined ? last[1] : e.mid + (last[1] - e.mid) * 0.04;
+    const mid = e.mid ?? 60, y = (m) => top + body / 2 - (Math.max(-9, Math.min(9, m - mid)) / 18) * (body - 8), x = (s) => x0 + w - 14 - (t - s) * ((w - 24) / 6);
+    c.save();
+    c.beginPath(); c.rect(x0, y0, w, h); c.clip();
+    c.fillStyle = (i + Math.floor(i / cols)) % 2 ? '#350b16' : '#3f0e1b';
+    c.fillRect(x0, y0, w, h);
+    c.fillStyle = '#fff1d612';
+    for (let m = Math.ceil(mid - 9); m <= mid + 9; m += 2) c.fillRect(x0, y(m), w, 1.5);
+    for (const [s, m, dt, q] of e.trail) {
+      const tall = 4 + 7 * q;
+      c.globalAlpha = 0.35 + 0.65 * q;
+      c.fillStyle = q > 0.5 ? color : CREAM;
+      c.fillRect(x(s - dt), y(m) - tall / 2, dt * ((w - 24) / 6) + 1, tall);
+    }
+    c.globalAlpha = 1;
+    c.fillStyle = color;
+    c.fillRect(x0, y0, 8, h);
+    c.textBaseline = 'middle'; c.textAlign = 'left'; c.font = `800 ${fs}px Figtree, sans-serif`;
+    c.fillText(e.p.name, x0 + 20, y0 + head * 0.56);
+    c.textAlign = 'right'; c.font = `${fs * 1.1}px Shrikhand, serif`;
+    c.fillStyle = list.length > 1 && best > 0 && e.score === best ? '#ffc83d' : CREAM;
+    c.fillText(Math.round(e.shown).toLocaleString(), x0 + w - 16, y0 + head * 0.56);
+    c.textAlign = 'center';
+    if (!e.p.mic && (e.p.away || !e.p.conn?.open)) {
+      c.font = `700 ${fs * 0.85}px Figtree, sans-serif`; c.fillStyle = CREAM;
+      c.fillText('Phone disconnected', x0 + w / 2, top + body / 2);
+    } else if (e.pop && t - e.pop.at < 1.8) {
+      c.font = `${fs * 1.2}px Shrikhand, serif`; c.fillStyle = e.pop.acc >= 0.7 ? '#ffc83d' : CREAM;
+      c.fillText(e.pop.word, x0 + w / 2, top + fs);
+    }
+    c.restore();
+  });
+}

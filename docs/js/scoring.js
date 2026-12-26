@@ -81,3 +81,61 @@ export const word = (acc) => (acc >= 0.9 ? 'Perfect!' : acc >= 0.7 ? 'Great' : a
 
 export const title = (s) =>
   s >= 9000 ? 'Superstar' : s >= 7500 ? 'Headliner' : s >= 6000 ? 'Lead singer' : s >= 4000 ? 'Backing vocals' : s >= 2000 ? 'Shower singer' : 'Tone deaf';
+
+// For YouTube videos the tune isn't known, so this rewards what can be heard:
+// notes that are held steady and in tune, that move, and singing enough of the song.
+const TUNING = { easy: [0.16, 0.42], medium: [0.12, 0.34], hard: [0.07, 0.25] }; // semitones off: full marks, no marks
+
+export class VoiceScorer {
+  constructor(level = 'easy') {
+    [this.full, this.zero] = TUNING[level] ?? TUNING.easy;
+    this.last = -Infinity;
+    this.recent = [];
+    this.voiced = this.good = this.held = 0;
+    this.note = null;
+    this.cos = this.sin = this.n = 0;
+    this.mark = { t: 0, voiced: 0, good: 0 };
+  }
+
+  frame(t, pitch) {
+    if (!(t > this.last)) return null;
+    const dt = Math.min(t - this.last, 0.08);
+    this.last = t;
+    this.recent = this.recent.filter((x) => x[0] > t - 0.24);
+    if (pitch === null || !Number.isFinite(pitch)) return null;
+    this.recent.push([t, pitch]);
+    this.voiced += dt;
+    const p = this.recent.map((x) => x[1]).sort((a, b) => a - b);
+    if (p.length < 5 || p.at(-2) - p[1] > 1.1) return { pitch, q: 0, dt }; // sliding or talking
+    const mid = p[p.length >> 1];
+    // Old recordings are often a little sharp or flat: learn the singer's own tuning.
+    const a = 2 * Math.PI * mid;
+    this.cos = this.cos * 0.998 + Math.cos(a); this.sin = this.sin * 0.998 + Math.sin(a); this.n = this.n * 0.998 + 1;
+    const sure = Math.hypot(this.cos, this.sin) / this.n;
+    const shift = this.n > 80 && sure > 0.45 ? Math.atan2(this.sin, this.cos) / (2 * Math.PI) : 0;
+    const off = Math.abs(mid - shift - Math.round(mid - shift));
+    let q = Math.max(0, Math.min(1, (this.zero - off) / (this.zero - this.full)));
+    // Humming one note all night doesn't win.
+    if (this.note === null || Math.abs(mid - this.note) > 0.7) { this.note = mid; this.held = 0; }
+    this.held += dt;
+    if (this.held > 4) q *= 0.1;
+    this.good += q * dt;
+    return { pitch, q, dt };
+  }
+
+  // Accuracy since the last check, or null if there was too little singing to judge.
+  check(t, every = 8) {
+    if (t - this.mark.t < every) return null;
+    const v = this.voiced - this.mark.voiced, g = this.good - this.mark.good;
+    this.mark = { t, voiced: this.voiced, good: this.good };
+    return v < 1.5 ? null : { acc: g / v, word: word(g / v) };
+  }
+
+  get accuracy() { return this.voiced ? this.good / this.voiced : 0; }
+
+  // length: seconds of song. longest: most seconds sung by anyone, so skipping lines costs points.
+  score(length, longest = this.voiced) {
+    const target = Math.max(3, 0.25 * length, longest) * 0.92;
+    return Math.round(10000 * Math.min(1, this.good / target));
+  }
+}

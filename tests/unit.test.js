@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { builtinSongs, midi, syllables } from '../docs/js/songs.js';
-import { Scorer } from '../docs/js/scoring.js';
+import { Scorer, VoiceScorer } from '../docs/js/scoring.js';
+import { parseYouTube } from '../docs/js/youtube.js';
 import { detectPitch, hzToMidi, delayFromTrace } from '../docs/js/mic.js';
 import { parseUltraStar } from '../docs/js/ultrastar.js';
 
@@ -68,4 +69,22 @@ test('UltraStar files', () => {
   assert.equal(s.notes[1].start, 1.25); assert.equal(s.notes[1].golden, true);
   assert.equal(s.notes[2].kind, 'rap'); assert.equal(s.notes[2].text, ' you');
   assert.throws(() => parseUltraStar('hello'));
+});
+
+test('YouTube links', () => {
+  for (const l of ['https://www.youtube.com/watch?v=M7lc1UVf-VE&t=5', 'youtu.be/M7lc1UVf-VE?si=x', 'https://m.youtube.com/watch?app=x&v=M7lc1UVf-VE', 'https://music.youtube.com/watch?v=M7lc1UVf-VE', 'https://youtube.com/shorts/M7lc1UVf-VE']) assert.equal(parseYouTube(l), 'M7lc1UVf-VE', l);
+  for (const l of ['', 'hello', 'https://evil.example/watch?v=M7lc1UVf-VE', 'https://youtube.com/', 'https://youtu.be/<script>', 'javascript:alert(1)']) assert.equal(parseYouTube(l), null, l);
+});
+test('scoring without a known tune: singing beats sloppy singing, talking, droning and silence', () => {
+  const tune = [60, 62, 64, 65, 67, 65, 64, 62], D = 120;
+  const run = (level, f) => { const s = new VoiceScorer(level); for (let t = 0; t < D; t += 0.03) s.frame(t, t % 10 < 5 ? f(t, tune[Math.floor(t / 0.6) % 8]) : null); return s; };
+  const wobble = (t) => 0.3 * Math.sin(t * 36), rand = (k) => ((Math.sin(k * 91.7) * 43758.5) % 1 + 1) % 1 - 0.5;
+  const good = run('easy', (t, n) => n + wobble(t)), sharp = run('easy', (t, n) => n + 0.4 + wobble(t));
+  const sloppy = run('easy', (t, n) => n + rand(Math.floor(t / 0.6))), talk = run('easy', (t) => 55 + 5 * Math.sin(t * 9)), drone = run('easy', () => 60), half = run('easy', (t, n) => (t < 60 ? n : null));
+  const out = Object.fromEntries(Object.entries({ good, sharp, sloppy, talk, drone, half }).map(([k, s]) => [k, s.score(D, good.voiced)]));
+  console.log(' ', JSON.stringify(out));
+  assert.ok(out.good > 8000 && out.sharp > 7000);
+  assert.ok(out.sloppy < out.good * 0.75 && out.talk < 1500 && out.drone < 2000 && out.half < out.good * 0.6);
+  assert.equal(new VoiceScorer().score(D, 60), 0);
+  assert.ok(run('hard', (t, n) => n + rand(Math.floor(t / 0.6))).score(D) < out.sloppy);
 });
