@@ -51,6 +51,8 @@ export const openTv = async () => {
   const tv = await page({ viewport: { width: 1920, height: 1080 } }, 'tv');
   await tv.goto(URL_);
   await tv.waitForFunction(() => /Only this|open/.test(document.getElementById('net').textContent));
+  await tv.keyboard.press('Enter');
+  await tv.waitForSelector('#lobby:not([hidden])');
   return tv;
 };
 export const join_ = async (code, name) => {

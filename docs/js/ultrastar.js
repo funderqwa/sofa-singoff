@@ -1,6 +1,8 @@
 // Reads UltraStar songs (.txt with notes and lyrics + an audio file) from this
-// computer, and keeps them in this browser. Nothing is uploaded.
+// computer, and keeps them in this browser. Nothing is uploaded. A music video can
+// come along as a file, or as a YouTube link in the .txt (#VIDEO:v=... or #VIDEOURL).
 import { finishLines } from './songs.js';
+import { parseYouTube } from './youtube.js';
 
 export function parseUltraStar(text) {
   const head = {}, lines = [];
@@ -40,9 +42,15 @@ export function parseUltraStar(text) {
   const done = finishLines(lines);
   done.forEach((l, i) => l.notes.forEach((x) => { x.line = i; }));
   return {
-    title: head.TITLE, artist: head.ARTIST || 'Unknown artist', audioName: head.AUDIO || head.MP3 || '',
+    title: head.TITLE, artist: head.ARTIST || 'Unknown artist', audioName: head.AUDIO || head.MP3 || '', videoName: head.VIDEO || '', videoGap: num(head.VIDEOGAP) || 0, link: findLink(head), spb: beat * 4,
     lines: done, notes: done.flatMap((l) => l.notes), builtin: false,
   };
+}
+
+function findLink(head) {
+  for (const k of ['AUDIOURL', 'VIDEOURL', 'YOUTUBE']) { const id = head[k] && parseYouTube(head[k]); if (id) return id; }
+  const tag = head.VIDEO || '', m = /(?:^|,)\s*a=([\w-]{11})(?:,|$)/.exec(tag) || /(?:^|,)\s*v=([\w-]{11})(?:,|$)/.exec(tag);
+  return m ? m[1] : null;
 }
 
 const decode = (buf) => {
@@ -54,15 +62,17 @@ const stem = (s) => base(s).replace(/\.[^.]+$/, '');
 // Pairs each .txt with its audio. Returns {songs, problems}.
 export async function readFiles(files) {
   const all = [...files], audio = all.filter((f) => /\.(mp3|m4a|aac|ogg|opus|wav|flac)$/i.test(f.name));
+  const video = all.filter((f) => /\.(mp4|m4v|webm|mov)$/i.test(f.name));
   const songs = [], problems = [];
   const dir = (f) => (f.webkitRelativePath || '').replace(/[^/]*$/, '');
   for (const f of all.filter((x) => /\.txt$/i.test(x.name))) {
     try {
       const text = decode(await f.arrayBuffer()), song = parseUltraStar(text);
       const near = audio.filter((a) => dir(a) === dir(f)), pool = near.length ? near : audio;
-      const match = pool.find((a) => base(a.name) === base(song.audioName)) || pool.find((a) => stem(a.name) === stem(f.name)) || (pool.length === 1 ? pool[0] : null);
-      if (!match) { problems.push(`${song.title}: audio file "${song.audioName || 'unknown'}" was not selected.`); continue; }
-      songs.push({ id: `us-${song.artist}-${song.title}`.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '-').slice(0, 120), text, audio: match, ...song });
+      const films = video.filter((v) => dir(v) === dir(f)), film = films.find((v) => base(v.name) === base(song.videoName) || base(v.name) === base(song.audioName)) || films.find((v) => stem(v.name) === stem(f.name)) || (films.length === 1 ? films[0] : null);
+      const match = pool.find((a) => base(a.name) === base(song.audioName)) || pool.find((a) => stem(a.name) === stem(f.name)) || (pool.length === 1 ? pool[0] : null) || film; // a video file has its own sound
+      if (!match && !song.link) { problems.push(`${song.title}: audio file "${song.audioName || 'unknown'}" was not selected.`); continue; }
+      songs.push({ id: `us-${song.artist}-${song.title}`.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '-').slice(0, 120), ...song, text, audio: match || null, video: film || null, yt: match ? null : song.link });
     } catch (e) { problems.push(`${f.name}: ${e.message}`); }
   }
   if (!songs.length && !problems.length) problems.push('Choose a song\'s .txt file and its audio file together.');
@@ -83,9 +93,9 @@ const run = async (mode, fn) => {
     tx.onerror = tx.onabort = () => no(tx.error);
   });
 };
-export const saveSong = (s) => run('readwrite', (st) => st.put({ id: s.id, text: s.text, audio: s.audio }));
+export const saveSong = (s) => run('readwrite', (st) => st.put({ id: s.id, text: s.text, audio: s.audio, video: s.video }));
 export const deleteSong = (id) => run('readwrite', (st) => st.delete(id));
 export async function loadSaved() {
   const rows = (await run('readonly', (st) => st.getAll())) || [];
-  return rows.flatMap((r) => { try { return [{ ...parseUltraStar(r.text), ...r }]; } catch { return []; } });
+  return rows.flatMap((r) => { try { const s = parseUltraStar(r.text); return [{ ...s, ...r, yt: r.audio ? null : s.link }]; } catch { return []; } });
 }

@@ -1,4 +1,4 @@
-// Microphone and pitch detection. Audio is analysed here and never sent anywhere.
+// Microphone and pitch detection. Pitch is worked out here, on the singer's own device.
 
 export const hzToMidi = (hz) => 69 + 12 * Math.log2(hz / 440);
 
@@ -56,6 +56,13 @@ export class Mic {
     this.an.fftSize = 2048;
     this.src = this.ctx.createMediaStreamSource(this.stream);
     this.src.connect(this.an);
+    // What the TV may play: silent unless a song is on and this person is singing.
+    const low = this.ctx.createBiquadFilter();
+    low.type = 'highpass'; low.frequency.value = 110;
+    this.talk = this.ctx.createGain(); this.talk.gain.value = 0;
+    this.out = this.ctx.createMediaStreamDestination();
+    this.src.connect(low).connect(this.talk).connect(this.out);
+    this.live = false; this.loud = 0;
     this.buf = new Float32Array(2048);
     this.timer = setInterval(() => this.tick(), 30);
   }
@@ -67,6 +74,9 @@ export class Mic {
     for (const v of this.buf) sum += v * v;
     const rms = Math.sqrt(sum / this.buf.length);
     if (this.bleed) this.bleed.push(rms);
+    if (rms > this.gate) this.loud = performance.now();
+    const open = this.live && !this.bleed && performance.now() - this.loud < 220;
+    if (open !== this.open) { this.open = open; this.talk.gain.setTargetAtTime(open ? 1 : 0, this.ctx.currentTime, open ? 0.008 : 0.05); }
     const hz = rms > this.gate ? detectPitch(this.buf, this.ctx.sampleRate) : null;
     const t = performance.now() - (this.buf.length / 2 / this.ctx.sampleRate) * 1000;
     this.onFrame({ t, pitch: hz ? hzToMidi(hz) : null, rms });

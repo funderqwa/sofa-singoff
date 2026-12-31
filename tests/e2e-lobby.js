@@ -22,6 +22,7 @@ await tv.waitForFunction(() => /in sync/.test(document.getElementById('syncMsg')
 console.log(await tv.textContent('#syncMsg'));
 check(/Everyone/.test(await tv.textContent('#syncMsg')), 'sound sync works');
 for (const [w, h] of [[1280, 720], [390, 844]]) { await tv.setViewportSize({ width: w, height: h }); await tv.screenshot({ path: `${SHOTS}/tv-${w}.png` }); check(await tv.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `no sideways scroll at ${w}px`); }
+for (const h of [720, 620]) { await tv.setViewportSize({ width: 1280, height: h }); check(await tv.evaluate(() => { const b = document.getElementById('start').getBoundingClientRect(); return b.top >= 0 && b.bottom <= innerHeight; }), `Start is in view on a 1280x${h} screen`); await tv.screenshot({ path: `${SHOTS}/tv-h${h}.png` }); }
 
 // An UltraStar song: a .txt and an audio file, kept after a reload.
 const wav = Buffer.alloc(44 + 8000 * 2 * 3);
@@ -32,9 +33,10 @@ await tv.setInputFiles('#files', [{ name: 'song.txt', mimeType: 'text/plain', bu
 await tv.waitForFunction(() => /Added 1 song/.test(document.getElementById('songMsg').textContent));
 await tv.click('#start');
 await tv.waitForSelector('#stage:not([hidden])');
-await tv.waitForSelector('#results:not([hidden])', { timeout: 20000 });
+await tv.waitForSelector('#results[data-ready]', { timeout: 20000 });
 check(true, 'an imported song plays to the end');
 await tv.reload();
+await tv.keyboard.press('Enter');
 await tv.waitForFunction(() => /My Own Song/.test(document.getElementById('songList').textContent));
 check((await tv.textContent('#code')) === code, 'after a reload the TV keeps its room and imported songs');
 await tv.waitForFunction(() => document.querySelectorAll('#players li').length >= 2, null, { timeout: 20000 });

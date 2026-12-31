@@ -5,6 +5,8 @@ import { readFiles, saveSong, deleteSong, loadSaved } from './ultrastar.js';
 import { Mic, SYNC_HZ } from './mic.js';
 import { drawStage, drawVoices } from './stage.js';
 import { lookUp, openPlayer } from './youtube.js';
+import { drawScene } from './scenes.js';
+import { Voices } from './voices.js';
 import { makePeer, newCode, peerId } from './net.js';
 
 const $ = (id) => document.getElementById(id);
@@ -15,28 +17,43 @@ const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.crea
 const mem = (k, v) => { try { return v === undefined ? JSON.parse(localStorage.getItem('sofa-' + k)) : localStorage.setItem('sofa-' + k, JSON.stringify(v)); } catch { return null; } };
 
 const savedVideos = mem('youtube');
-let songs = [...(Array.isArray(savedVideos) ? savedVideos : []), ...builtinSongs()], selected = songs[0].id, code, peer, ctx, bandGain, guideGain, game = null, screen = 'lobby', starting = false;
+let songs = [...(Array.isArray(savedVideos) ? savedVideos : []), ...builtinSongs()], selected = songs[0].id, code, peer, ctx, bandGain, guideGain, voices, tape = null, game = null, screen = 'splash', starting = false;
 const players = new Map(); // id -> {id, name, color, conn, out, delay, wins, total, level}
 const now = () => performance.now();
 
 // ---------- sound ----------
 function audio() {
   if (!ctx) {
-    ctx = new (window.AudioContext || window.webkitAudioContext)({ latencyHint: 'playback' });
+    ctx = new (window.AudioContext || window.webkitAudioContext)({ latencyHint: 'balanced' });
     bandGain = ctx.createGain(); guideGain = ctx.createGain();
     bandGain.connect(ctx.destination); guideGain.connect(ctx.destination);
+    voices = new Voices(ctx, [bandGain, guideGain]);
+    for (const p of players.values()) plug(p);
     volumes();
   }
   return ctx.resume();
 }
 function volumes() {
-  if (ctx) { bandGain.gain.value = $('volBand').value / 100; guideGain.gain.value = $('volGuide').value / 100; }
+  if (ctx) { bandGain.gain.value = $('volBand').value / 100; guideGain.gain.value = $('volGuide').value / 100; voices.bus.gain.value = ($('volVoice').value / 100) * 1.6; }
   game?.player?.setVolume?.(Number($('volBand').value));
-  mem('vol', [$('volBand').value, $('volGuide').value]);
+  mem('vol', [$('volBand').value, $('volGuide').value, $('volVoice').value]);
+}
+function plug(p) {
+  p.unplug?.();
+  p.unplug = voices && p.stream ? voices.plug(p.stream, !p.mic) : null;
+}
+function chime(notes, gap = 0.11) {
+  if (!ctx) return;
+  notes.forEach((m, i) => [0, 12].forEach((up) => {
+    const at = ctx.currentTime + 0.03 + i * gap, o = ctx.createOscillator(), g = ctx.createGain();
+    o.type = 'triangle'; o.frequency.value = 440 * 2 ** ((m + up - 69) / 12);
+    g.gain.setValueAtTime(up ? 0.05 : 0.16, at); g.gain.exponentialRampToValueAtTime(0.0005, at + (i === notes.length - 1 ? 1.2 : 0.4));
+    o.connect(g).connect(ctx.destination); o.start(at); o.stop(at + 1.3);
+  }));
 }
 const vol = mem('vol');
-if (vol) { $('volBand').value = vol[0]; $('volGuide').value = vol[1]; }
-$('volBand').oninput = $('volGuide').oninput = volumes;
+if (vol) { $('volBand').value = vol[0]; $('volGuide').value = vol[1]; if (vol[2] !== undefined) $('volVoice').value = vol[2]; }
+$('volBand').oninput = $('volGuide').oninput = $('volVoice').oninput = volumes;
 $('level').value = mem('level') || 'easy';
 $('level').onchange = () => mem('level', $('level').value);
 // Browsers keep sound off until someone clicks, so a phone can only press Start after that.
@@ -58,6 +75,18 @@ function openRoom(tries = 0) {
   const local = /^(localhost|127\.|\[::1\])/.test(location.host);
   p.on('open', () => { $('net').textContent = local ? 'Only this computer can open this address. Put the site online so phones can join.' : 'Room is open'; });
   p.on('connection', accept);
+  p.on('call', (call) => {
+    const who = () => [...players.values()].find((x) => x.conn?.peer === call.peer);
+    if (!who()) return call.close(); // only singers in the room
+    call.on('stream', (s) => {
+      const me = who();
+      if (!me || me.stream === s) return;
+      for (const r of call.peerConnection.getReceivers()) { try { r.jitterBufferTarget = 0; r.playoutDelayHint = 0; } catch { /* the browser decides */ } }
+      me.stream = s;
+      plug(me);
+    });
+    call.answer();
+  });
   p.on('disconnected', () => { if (!p.destroyed && p === peer) { $('net').textContent = 'Reconnecting…'; setTimeout(() => !p.destroyed && p.reconnect(), 2000); } });
   p.on('error', (e) => {
     if (e.type === 'unavailable-id') {
@@ -96,7 +125,7 @@ function accept(conn) {
     }
     if (me && me.conn === conn) fromPhone(me, m);
   });
-  conn.on('close', () => { if (me?.conn === conn) { me.conn = null; me.level = 0; broadcast(); } });
+  conn.on('close', () => { if (me?.conn === conn) { me.conn = null; me.level = 0; me.unplug?.(); me.unplug = me.stream = null; broadcast(); } });
 }
 
 const cleanName = (s, me) => {
@@ -151,6 +180,7 @@ function drawPlayers() {
 function remove(p) {
   if (p.conn?.open) { const c = p.conn; c.send({ k: 'kick' }); setTimeout(() => c.close(), 300); }
   p.mic?.stop();
+  p.unplug?.();
   players.delete(p.id);
   $('localMic').disabled = players.has('local');
   broadcast();
@@ -160,11 +190,11 @@ function drawSongs() {
     const b = el('button', { type: 'button', className: 'song', onclick: () => { selected = s.id; broadcast(); } }, el('b', { textContent: s.title }), el('span', { textContent: s.artist }));
     b.setAttribute('aria-pressed', s.id === selected);
     const li = el('li', {}, b);
-    if (!s.builtin) li.append(el('button', { type: 'button', className: 'del', textContent: '×', ariaLabel: `Remove ${s.title}`, onclick: () => { songs = songs.filter((x) => x !== s); if (s.yt) keepVideos(); else deleteSong(s.id).catch(() => {}); if (selected === s.id) selected = songs[0].id; broadcast(); } }));
+    if (!s.builtin) li.append(el('button', { type: 'button', className: 'del', textContent: '×', ariaLabel: `Remove ${s.title}`, onclick: () => { songs = songs.filter((x) => x !== s); if (s.yt && !s.lines) keepVideos(); else deleteSong(s.id).catch(() => {}); if (selected === s.id) selected = songs[0].id; broadcast(); } }));
     return li;
   }));
 }
-const keepVideos = () => mem('youtube', songs.filter((s) => s.yt));
+const keepVideos = () => mem('youtube', songs.filter((s) => s.yt && !s.lines));
 async function addVideo(link) {
   try {
     if (songs.filter((s) => s.yt).length >= 100) throw new Error('The list is full. Remove some videos first.');
@@ -215,6 +245,9 @@ $('localMic').onclick = async () => {
   const p = addPlayer('local');
   p.name = cleanName('This computer', p);
   p.mic = mic;
+  p.stream = mic.out.stream;
+  await audio();
+  plug(p);
   broadcast();
 };
 
@@ -262,20 +295,33 @@ function synced(p, delay) {
 function go(name) {
   screen = name;
   document.body.dataset.screen = name;
-  for (const s of ['lobby', 'stage', 'results']) $(s).hidden = s !== name;
+  for (const s of ['splash', 'lobby', 'stage', 'results']) $(s).hidden = s !== name;
 }
-const songMessage = (p) => ({ k: 'song', title: game.song.title, video: !!game.video, gate: p?.gate, firstNote: game.video ? game.begun + LISTEN : game.t0 + game.song.lines[0].start * 1000 });
+const firstNote = () => (game.video ? game.begun + LISTEN : game.t0 + (game.song.lines[0].start + game.nudge) * 1000);
+const songMessage = (p) => ({ k: 'song', title: game.song.title, video: !!game.video, voices: $('volVoice').value > 0, gate: p?.gate, firstNote: firstNote() });
+const nudges = mem('nudge') || {};
+const entriesFor = (make) => new Map(active().slice(0, MAX).map((p) => [p.id, { p, scorer: make(), trail: [], fills: [], miss: [], pop: null, shown: 0, score: 0 }]));
+function callIn(g) {
+  for (const { p } of g.entries.values()) {
+    if (p.mic) { p.mic.live = $('volVoice').value > 0; p.mic.startBleed(); p.bleed = true; } else if (p.conn?.open) p.conn.send(songMessage(p));
+  }
+}
+function startTape() {
+  tape = null;
+  if ($('volVoice').value > 0) voices.record(DEFAULT_DELAY + 80);
+}
 
 async function start() {
-  if (starting || screen === 'stage' || !active().length) return;
+  if (starting || screen === 'stage' || screen === 'splash' || !active().length) return;
   const song = songs.find((s) => s.id === selected) || songs[0];
   starting = true;
   $('start').disabled = true;
   $('start').textContent = 'Getting ready…';
   try {
     for (const p of players.values()) p.gate = 0;
-    if (song.yt) return await startVideo(song);
+    stopReplay();
     await audio();
+    if (song.yt) return await startVideo(song);
     let buf = song.cache;
     if (!buf) {
       buf = song.builtin ? await renderSong(song) : { band: await ctx.decodeAudioData(await song.audio.arrayBuffer()) };
@@ -291,17 +337,22 @@ async function start() {
       return s;
     });
     game = {
-      song, at, nodes, t0: now() + lead * 1000, line: -1,
+      song, at, nodes, t0: now() + lead * 1000, line: -1, nudge: nudges[song.id] || 0,
       end: Math.min(song.duration ?? Infinity, Math.max(song.lines.at(-1).end + 4, 0)),
-      entries: new Map(active().slice(0, MAX).map((p) => [p.id, { p, scorer: new Scorer(song, $('level').value), trail: [], fills: [], pop: null, shown: 0 }])),
+      entries: entriesFor(() => new Scorer(song, $('level').value)),
     };
     $('nowTitle').textContent = song.title;
     $('nowArtist').textContent = song.artist;
-    layout(false);
-    go('stage');
-    for (const { p } of game.entries.values()) {
-      if (p.mic) { p.mic.startBleed(); p.bleed = true; } else p.conn?.send(songMessage());
+    layout(false, song.lines);
+    if (song.video) {
+      const f = $('film');
+      f.src = filmUrl = URL.createObjectURL(song.video);
+      f.hidden = false; $('scene').hidden = true;
+      f.onerror = () => { f.hidden = true; $('scene').hidden = false; }; // this browser can't show it: draw one instead
     }
+    go('stage');
+    callIn(game);
+    startTape();
     requestAnimationFrame(tick);
   } catch (e) {
     console.error(e);
@@ -315,20 +366,30 @@ async function start() {
   }
 }
 
-function layout(video) {
-  document.body.classList.toggle('video', video);
-  $('video').hidden = $('finish').hidden = !video;
-  $('lyrics').hidden = video;
+// player: YouTube's own player is on screen, so nothing is drawn over it. words: we have the lyrics.
+let filmUrl = null;
+function layout(player, words) {
+  document.body.classList.toggle('video', player);
+  document.body.classList.toggle('words', !!words);
+  $('video').hidden = $('finish').hidden = !player;
+  $('film').hidden = true;
+  $('scene').hidden = player;
+  $('lyrics').hidden = !words;
+  $('line1').textContent = $('line2').textContent = '';
+  $('curtain').className = '';
+  void $('curtain').offsetWidth; // restart the opening
+  $('curtain').className = 'open';
   $('count').textContent = '';
 }
 async function startVideo(song) {
   const g = (game = {
-    song, video: true, nodes: [], begun: 0, pos: 0, moved: 0, running: false, asked: now(),
-    entries: new Map(active().slice(0, MAX).map((p) => [p.id, { p, scorer: new VoiceScorer($('level').value), trail: [], pop: null, shown: 0, score: 0 }])),
+    song, video: !song.lines, nodes: [], begun: 0, pos: 0, moved: 0, running: false, asked: now(), line: -1, nudge: nudges[song.id] || 0,
+    end: song.lines ? song.lines.at(-1).end + 4 : Infinity,
+    entries: entriesFor(() => (song.lines ? new Scorer(song, $('level').value) : new VoiceScorer($('level').value))),
   });
   $('nowTitle').textContent = song.title;
   $('nowArtist').textContent = '';
-  layout(true);
+  layout(true, song.lines);
   go('stage');
   const player = await openPlayer($('video'), song.yt, {
     volume: Number($('volBand').value),
@@ -341,15 +402,25 @@ async function startVideo(song) {
 }
 function tickVideo() {
   const g = game;
-  if (!g?.video) return;
+  if (!g?.player) return;
   const T = now(), pos = g.player.getCurrentTime?.() ?? 0;
-  if (pos !== g.pos) { g.pos = pos; g.moved = T; }
+  if (pos !== g.pos) {
+    // YouTube reports its position a few times a second; smooth it into a steady clock.
+    const est = T - pos * 1000;
+    g.t0 = g.t0 === undefined || Math.abs(est - g.t0) > 400 ? est : g.t0 + (est - g.t0) * 0.1;
+    g.pos = pos; g.moved = T;
+  }
   g.running = g.player.getPlayerState?.() === 1 && pos > 0 && T - g.moved < 1000; // not in ads, pauses or buffering
   if (g.running && !g.begun) {
     g.begun = T;
-    for (const { p } of g.entries.values()) {
-      if (p.mic) { p.mic.startBleed(); p.bleed = true; } else if (p.conn?.open) p.conn.send(songMessage(p));
-    }
+    callIn(g);
+    startTape();
+  }
+  if (!g.video) {
+    if (!g.begun) $('nowArtist').textContent = T - g.asked > 6000 ? "If the video hasn't started, press play on it" : 'Loading the video…';
+    else if (!g.titled) { g.titled = true; $('nowArtist').textContent = g.song.artist; }
+    if (g.running && step(g, (T - g.t0) / 1000)) return finish();
+    return requestAnimationFrame(tickVideo);
   }
   const t = g.begun ? (T - g.begun) / 1000 : 0, list = [...g.entries.values()];
   $('nowArtist').textContent = !g.begun ? (T - g.asked > 6000 ? "If the video hasn't started, press play on it" : 'Loading the video…') : T < g.begun + LISTEN ? "Don't sing yet: the phones are listening to the music" : '';
@@ -357,7 +428,7 @@ function tickVideo() {
   for (const e of list) {
     if (e.p.bleed && T > g.begun + LISTEN - 250) { e.p.mic?.endBleed(1.8); e.p.bleed = false; }
     const r = e.scorer.check(t);
-    if (r) e.pop = { ...r, at: t };
+    if (r) { e.pop = { ...r, at: t }; e.rating = rankTitle(e.scorer.accuracy * 10000); }
     e.score = e.scorer.score(g.player.getDuration?.() || 240, longest);
     if (r || (e.score !== e.sent && t - (e.sentAt ?? -9) > 0.4)) {
       e.sent = e.score; e.sentAt = t;
@@ -387,36 +458,52 @@ function frame(p, t, pitch, rms) {
     if (r) e.trail.push([(t - game.begun) / 1000, r.pitch, r.dt, r.q]);
     return;
   }
-  const s = (t - game.t0 - (p.delay ?? DEFAULT_DELAY)) / 1000;
+  if (game.player && !game.running) return; // an ad, a pause or buffering
+  const s = (t - game.t0 - (p.delay ?? DEFAULT_DELAY)) / 1000 - game.nudge;
   const r = e.scorer.frame(s, pitch);
   if (!r) return;
   if (r.hit) {
     const last = e.fills.at(-1);
     if (last && last.note === r.note && s - last.b < 0.12) last.b = s; else e.fills.push({ note: r.note, a: s - r.dt, b: s });
-  } else e.trail.push([s, r.pitch, r.dt]);
+  } else {
+    const m = Math.round(r.pitch), last = e.miss.at(-1);
+    if (last && last.m === m && s - last.b < 0.12) last.b = s; else e.miss.push({ m, a: s - r.dt, b: s });
+  }
 }
 
 function tick() {
-  if (!game || game.video) return;
+  if (!game || game.asked) return;
   const g = game, t = ctx.currentTime - g.at;
   g.t0 += (now() - t * 1000 - g.t0) * 0.05; // follow the sound card's clock
+  if ($('film').hidden) { if ((g.odd = !g.odd)) drawScene($('scene'), g.song, t); } else {
+    const f = $('film'), want = t + g.song.videoGap;
+    if (want >= 0 && f.paused && !f.ended) f.play().catch(() => {});
+    if (want >= 0 && f.readyState > 1 && Math.abs(f.currentTime - want) > 0.25 && want < f.duration && now() - (g.sought || 0) > 1500) { g.sought = now(); f.currentTime = want; }
+  }
+  if (step(g, t)) return finish();
+  requestAnimationFrame(tick);
+}
+
+// One frame of a song with notes, whatever is playing it. True when the song is over.
+function step(g, clock) {
+  const t = clock - g.nudge;
   for (const e of g.entries.values()) {
     if (e.p.bleed && t > g.song.lines[0].start - 0.25) { e.p.mic?.endBleed(); e.p.bleed = false; }
     let w = null;
-    for (const r of e.scorer.closeLines(t - 0.45)) { e.pop = { ...r, at: t }; w = r.word; }
-    const score = e.scorer.score;
+    for (const r of e.scorer.closeLines(t - 0.45)) { e.pop = { ...r, at: t }; w = r.word; e.rating = rankTitle(e.scorer.average * 10000); }
+    const score = (e.score = e.scorer.score);
     if (w || (score !== e.sent && t - (e.sentAt ?? -9) > 0.4)) {
       e.sent = score; e.sentAt = t;
       if (e.p.conn?.open) e.p.conn.send({ k: 'live', score, word: w });
     }
     e.shown += (score - e.shown) * 0.15;
-    e.trail = e.trail.filter((x) => x[0] > t - 4);
-    e.fills = e.fills.filter((x) => x.b > t - 4);
+    e.miss = e.miss.filter((x) => x.b > t - 20);
+    e.fills = e.fills.filter((x) => x.b > t - 20);
   }
   lyrics(t);
   drawStage($('lanes'), g, t);
-  if (t > g.end + 0.6) return finish();
-  requestAnimationFrame(tick);
+  $('through').style.transform = `scaleX(${Math.max(0, Math.min(1, t / g.end))})`;
+  return t > g.end + 0.6;
 }
 
 function lyrics(t) {
@@ -439,9 +526,13 @@ function halt() {
   game?.nodes.forEach((n) => { try { n.stop(); } catch { /* already ended */ } });
   try { game?.player?.destroy(); } catch { /* already gone */ }
   $('video').replaceChildren();
+  $('film').pause(); $('film').onerror = null; $('film').removeAttribute('src');
+  if (filmUrl) { URL.revokeObjectURL(filmUrl); filmUrl = null; }
+  for (const p of players.values()) if (p.mic) p.mic.live = false;
 }
 function finish() {
   const g = game;
+  voices?.keep((url) => { tape = url; $('replay').hidden = false; });
   if (g.video) g.pos = g.player?.getCurrentTime?.() || g.pos;
   halt();
   for (const e of g.entries.values()) if (e.p.bleed) { e.p.mic?.endBleed(); e.p.bleed = false; }
@@ -456,18 +547,49 @@ function finish() {
   });
   $('winner').textContent = !top ? 'Nobody sang!' : list.length === 1 ? rankTitle(top) : winners.length > 1 ? "It's a tie!" : `${list[0].p.name} wins!`;
   $('resSong').textContent = `${g.song.title}, ${$('level').selectedOptions[0].textContent.toLowerCase()}`;
+  $('replay').hidden = true;
+  $('replay').textContent = g.player ? 'Hear our voices' : 'Hear it back';
   $('podium').replaceChildren(...list.map((e) => {
     const li = el('li', {}, el('span', { className: 'n', textContent: e.rank }), el('b', { textContent: e.p.name }),
-      el('small', { textContent: `${rankTitle(e.score)}, ${e.detail}` }), el('span', { className: 's', textContent: e.score.toLocaleString() }), el('i'));
+      el('small', {}, el('strong', { textContent: rankTitle(e.score) }), ` ${e.detail}`), el('span', { className: 's', textContent: e.score.toLocaleString() }), el('i'));
     li.style.setProperty('--c', e.p.color);
-    li.lastChild.style.width = `${e.score / 100}%`;
     return li;
   }));
   go('results');
   drawPlayers();
+  reveal(list);
 }
+// Scores climb together, then the winner is announced.
+function reveal(list) {
+  const rows = [...$('podium').children], t0 = now(), ms = matchMedia('(prefers-reduced-motion: reduce)').matches ? 1 : 2200;
+  delete $('results').dataset.ready;
+  (function climb() {
+    if (screen !== 'results') return;
+    const k = Math.min(1, (now() - t0) / ms), top = list[0].score * (1 - (1 - k) ** 2);
+    list.forEach((e, i) => { const s = k === 1 ? e.score : Math.min(e.score, Math.round(top)); rows[i].querySelector('.s').textContent = s.toLocaleString(); rows[i].lastChild.style.width = `${s / 100}%`; });
+    if (k < 1) return requestAnimationFrame(climb);
+    $('results').dataset.ready = '1';
+    chime(list[0].score >= 6000 ? [60, 64, 67, 72, 76, 79] : list[0].score >= 2000 ? [60, 64, 67, 72] : [64, 62, 60, 55], 0.12);
+  })();
+}
+const heard = new Audio();
+function stopReplay() {
+  if (!heard.src) return;
+  heard.pause(); heard.removeAttribute('src');
+  $('replay').textContent = $('replay').dataset.name;
+}
+heard.onended = stopReplay;
+$('replay').onclick = () => {
+  if (heard.src) return stopReplay();
+  $('replay').dataset.name = $('replay').textContent;
+  heard.src = tape;
+  heard.play().catch(stopReplay);
+  $('replay').textContent = 'Stop';
+};
 function showLobby() {
   halt();
+  stopReplay();
+  voices?.drop();
   if (game) for (const e of game.entries.values()) if (e.p.mic) { e.p.mic.endBleed(); e.p.bleed = false; }
   game = null;
   go('lobby');
@@ -475,12 +597,26 @@ function showLobby() {
   broadcast();
 }
 
+async function begin() {
+  if (screen !== 'splash') return;
+  go('lobby');
+  await audio();
+  chime([55, 60, 64, 67, 72]);
+}
+$('splash').onclick = begin;
 $('start').onclick = start;
 $('finish').onclick = () => { if (game?.begun) finish(); };
 $('stop').onclick = $('next').onclick = showLobby;
 $('again').onclick = () => { if (active().length) start(); else showLobby(); };
 addEventListener('keydown', (e) => {
+  if (screen === 'splash') { if (!e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) begin(); return; }
   if (e.key === 'Escape' && screen !== 'lobby') showLobby();
+  // Lyrics early or late on your own song? Shift them, and remember it.
+  if (screen === 'stage' && game?.song.lines && !game.song.builtin && ['ArrowLeft', 'ArrowRight'].includes(e.key)) {
+    game.nudge = nudges[game.song.id] = Math.round((game.nudge + (e.key === 'ArrowRight' ? 0.05 : -0.05)) * 100) / 100;
+    mem('nudge', nudges);
+    $('nowArtist').textContent = `Lyrics ${Math.abs(game.nudge).toFixed(2)} s ${game.nudge < 0 ? 'earlier' : 'later'}`;
+  }
 });
 setInterval(() => {
   if (screen === 'lobby') for (const p of players.values()) if (p.bar) p.bar.style.transform = `scaleX(${Math.min(1, p.level * 5)})`;
@@ -497,4 +633,4 @@ broadcast();
 loadSaved().then((s) => { if (s.length) { songs = [...s, ...songs]; broadcast(); } }).catch(() => {});
 
 // Read-only peek for the automated tests.
-window.sofa = { get game() { return game && { t0: game.t0 + performance.timeOrigin, video: game.video, begun: game.begun && game.begun + performance.timeOrigin, notes: (game.song.notes || []).map(({ start, dur, midi }) => ({ start, dur, midi })), intro: game.song.introNotes }; } };
+window.sofa = { get voices() { return voices; }, get tape() { return tape; }, get game() { return game && { t0: game.t0 + performance.timeOrigin, video: game.video, begun: game.begun && game.begun + performance.timeOrigin, notes: (game.song.notes || []).map(({ start, dur, midi }) => ({ start, dur, midi })), intro: game.song.introNotes }; } };

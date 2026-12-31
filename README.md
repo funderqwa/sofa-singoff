@@ -17,6 +17,11 @@ server or keys, so any static host works.
 3. Press **Sync the sound** once, with the room quiet. The TV beeps and each phone measures the delay.
 4. Pick a song and start. Hold the phone close, like a real mic.
 
+The bars show one line of the song at a time and fill in your colour as you hit the notes. Gold ones count double.
+Your voice comes softly out of the TV; set it with the **Voices** slider (0 turns it off). Afterwards, **Hear it back**
+replays the performance until the next song.
+
+If the TV starts to howl or echo, turn **Voices** down and keep phones away from its speakers.
 Keep the TV volume moderate: phones ignore sound that is only as loud as the TV was during the intro.
 
 ## YouTube karaoke
@@ -31,6 +36,11 @@ Some videos can't be played on other sites; the game says so when you add them.
 **Add my songs** takes songs in the UltraStar format: the `.txt` and its audio file, selected together.
 They stay in that browser and are not uploaded.
 
+- **Music video:** select the video file (`.mp4`, `.webm`) as well and it plays behind the bars. Without one, the game draws a scene.
+- **YouTube video:** a `.txt` with a YouTube link (`#VIDEO:v=...` or `#VIDEOURL:...`) needs no audio file. The bars and lyrics go
+  below the video, because YouTube doesn't allow anything on top of its player.
+- **Lyrics early or late?** Press the left or right arrow key during the song. The game remembers it.
+
 ## Scoring
 
 Built-in and UltraStar songs: up to 9,000 for notes and 1,000 for finishing lines well. Gold notes count double. Octaves don't matter.
@@ -39,7 +49,8 @@ Built-in and UltraStar songs: up to 9,000 for notes and 1,000 for finishing line
 
 Phones connect directly to the TV's browser with WebRTC. The free public PeerJS server introduces them, so the TV
 and phones need internet, and work best on the same Wi-Fi. To use your own PeerJS server, edit `docs/js/net.js`.
-Voices are analysed on the phone; only pitch and loudness numbers are sent.
+Pitch is worked out on the phone. While a song plays, the singing itself also goes to the TV's browser so everyone can hear it.
+The replay is kept in that page's memory only and is dropped at the next song. Nothing is stored online.
 
 ## Develop
 

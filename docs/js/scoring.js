@@ -71,6 +71,8 @@ export class Scorer {
     return out;
   }
 
+  get average() { return this.ratings.length ? this.ratings.reduce((a, b) => a + b, 0) / this.ratings.length : null; }
+
   get score() {
     const lines = this.lineIdx.filter(([a, b]) => this.weight.slice(a, b).some((w) => w > 0)).length || 1;
     return Math.round((9000 * this.points) / this.max + (1000 * this.bonus) / lines);

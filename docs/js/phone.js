@@ -6,6 +6,7 @@ const store = (k, v) => { try { return v === undefined ? localStorage.getItem(k)
 
 let mic, peer, conn, code = '', offset = null, bestRtt = Infinity, retry = 0, wake;
 let singing = false, bleedUntil = 0, video = false, queue = [], lobby = null, out = false;
+let called = null;
 let myId = store('sofa-id');
 if (!myId) { myId = crypto.randomUUID?.() || String(Math.random()).slice(2); store('sofa-id', myId); }
 
@@ -63,7 +64,7 @@ function connect() {
       for (let i = 0; i < 8; i++) setTimeout(ping, i * 150);
     });
     c.on('data', (m) => { if (c === conn) onMessage(m); });
-    c.on('close', () => { if (c === conn) again(); });
+    c.on('close', () => { if (c === conn) { mic.live = false; again(); } });
   });
   p.on('error', (e) => {
     if (p !== peer) return;
@@ -100,9 +101,10 @@ function onMessage(m) {
     case 'welcome':
       retry = 0;
       $('lost').hidden = true;
+      if (conn !== called) { called = conn; peer.call(peerId(code), mic.out.stream); } // silent until a song is on
       $('me').textContent = m.name;
       document.body.style.setProperty('--c', m.color);
-      if (document.body.dataset.screen === 'join' || !m.playing) { singing = false; show('wait'); }
+      if (document.body.dataset.screen === 'join' || !m.playing) { singing = mic.live = false; show('wait'); }
       break;
     case 'full': conn = null; peer.destroy(); $('joinBtn').disabled = false; show('join'); say('This room already has 8 singers.', true); break;
     case 'kick': conn = null; peer.destroy(); $('joinBtn').disabled = false; show('join'); say('The TV took you off the list. Join again any time.'); break;
@@ -111,6 +113,7 @@ function onMessage(m) {
     case 'sync': runSync(m.times); break;
     case 'song':
       singing = true;
+      mic.live = !!m.voices;
       queue = [];
       bleedUntil = m.firstNote;
       video = !!m.video;
@@ -125,13 +128,13 @@ function onMessage(m) {
       if (m.word) $('word').textContent = m.word;
       break;
     case 'result':
-      singing = false;
+      singing = mic.live = false;
       $('place').textContent = m.of > 1 ? `Place ${m.rank} of ${m.of}` : 'Your score';
       $('final').textContent = Number(m.score).toLocaleString();
       $('titleWon').textContent = m.title;
       show('done');
       break;
-    case 'idle': singing = false; if (['sing', 'done'].includes(document.body.dataset.screen)) show('wait'); break;
+    case 'idle': singing = mic.live = false; if (['sing', 'done'].includes(document.body.dataset.screen)) show('wait'); break;
   }
 }
 

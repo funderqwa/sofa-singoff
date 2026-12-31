@@ -8,9 +8,11 @@
 <link rel="icon" href="icon.svg">
 <link rel="stylesheet" href="css/style.css">
 </head>
-<body class="tv" data-screen="lobby">
+<body class="tv" data-screen="splash">
 
-<main id="lobby">
+<button id="splash" type="button"><span class="big">Sofa<br>Sing-Off</span><span class="press">Press any key to start</span></button>
+
+<main id="lobby" hidden>
   <header>
     <h1>Sofa Sing-Off</h1>
     <p>Your phone is the microphone. Best voice on the sofa wins.</p>
@@ -42,7 +44,7 @@
     <div class="row between">
       <h2>Songs</h2>
       <button id="addSongs" type="button">Add my songs</button>
-      <input id="files" type="file" multiple hidden accept=".txt,audio/*,.mp3,.m4a,.ogg,.opus,.wav,.flac">
+      <input id="files" type="file" multiple hidden accept=".txt,audio/*,video/mp4,video/webm,.mp4,.webm,.m4v,.mov,.mp3,.m4a,.ogg,.opus,.wav,.flac">
     </div>
     <form class="yt" id="ytForm">
       <input id="ytLink" type="text" inputmode="url" autocomplete="off" placeholder="Paste a YouTube karaoke link" aria-label="YouTube karaoke link">
@@ -58,24 +60,29 @@
       <select id="level"><option value="easy">Easy</option><option value="medium">Medium</option><option value="hard">Hard</option></select>
     </label>
     <label>Music <input id="volBand" type="range" min="0" max="100" value="85"></label>
+    <label>Voices <input id="volVoice" type="range" min="0" max="100" value="35"></label>
     <label>Guide tune <input id="volGuide" type="range" min="0" max="100" value="35"></label>
     <button id="start" class="go" type="button">Start the song</button>
   </footer>
 </main>
 
 <main id="stage" hidden>
+  <canvas id="scene"></canvas>
+  <video id="film" muted playsinline hidden></video>
   <div id="stageTop"><b id="nowTitle"></b><span id="nowArtist"></span><button id="finish" type="button" hidden>Finish and score</button><button id="stop" type="button">Stop</button></div>
   <div id="video" hidden></div>
   <canvas id="lanes"></canvas>
   <div id="lyrics"><p id="line1"></p><p id="line2"></p><i id="bar"></i></div>
   <div id="count" aria-hidden="true"></div>
+  <i id="through"></i>
+  <div id="curtain" aria-hidden="true"><i></i><i></i></div>
 </main>
 
 <main id="results" hidden>
   <h1 id="winner"></h1>
   <p id="resSong"></p>
   <ol id="podium"></ol>
-  <div class="row"><button id="again" type="button">Sing it again</button><button id="next" class="go" type="button">Choose another song</button></div>
+  <div class="row"><button id="replay" type="button" hidden>Hear it back</button><button id="again" type="button">Sing it again</button><button id="next" class="go" type="button">Choose another song</button></div>
 </main>
 
 <script src="vendor/peerjs.min.js"></script>
