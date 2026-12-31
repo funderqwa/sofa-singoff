@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { builtinSongs, midi, syllables } from '../docs/js/songs.js';
 import { Scorer, VoiceScorer } from '../docs/js/scoring.js';
+import { stamped } from '../tools/stamp.js';
 import { parsePlaylist, parseYouTube } from '../docs/js/youtube.js';
 import { detectPitch, hzToMidi, delayFromTrace } from '../docs/js/mic.js';
 import { parseUltraStar } from '../docs/js/ultrastar.js';
@@ -93,4 +94,8 @@ test('YouTube playlist links', () => {
   const id = 'PLgZRnMuRhwLSo6SNfyAaKLG7iyngSORN5';
   for (const l of [`https://www.youtube.com/playlist?list=${id}`, `youtube.com/playlist?list=${id}&si=x`, `https://youtu.be/M7lc1UVf-VE?list=${id}`, `https://music.youtube.com/playlist?list=${id}`]) assert.equal(parsePlaylist(l), id, l);
   for (const l of ['', `https://evil.example/playlist?list=${id}`, `https://notyoutube.com/playlist?list=${id}`, 'https://youtube.com/playlist?list=<b>', 'https://youtu.be/M7lc1UVf-VE']) assert.equal(parsePlaylist(l), null, l);
+});
+
+test('files are stamped with the current version (npm run stamp)', () => {
+  for (const { url, now, next } of stamped()) { assert.equal(now, next, url.pathname); assert.match(now, /js\/mic\.js\?v=\w{10}/); }
 });

@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#5b0d1c">
 <title>Sofa Sing-Off microphone</title>
 <link rel="icon" href="icon.svg">
-<link rel="stylesheet" href="css/style.css">
+<link rel="stylesheet" href="css/style.css?v=e7034993de">
 </head>
 <body class="phone" data-screen="join">
 
@@ -54,7 +54,20 @@
 </main>
 
 <div id="lost" role="alert" hidden>Lost the TV. Reconnecting…</div>
-<script src="vendor/peerjs.min.js"></script>
-<script type="module" src="js/phone.js"></script>
+<script>
+// If part of the page fails to load, say so instead of waiting forever.
+const broken = (e) => {
+  if ((e.reason || e.message || e.target?.tagName === 'SCRIPT') && document.body.dataset.screen === 'join') {
+    document.getElementById('joinMsg').textContent = 'This page did not load properly. Refresh it, then join again.';
+    document.getElementById('joinMsg').className = 'bad';
+    document.getElementById('joinBtn').disabled = false;
+  }
+};
+addEventListener('error', broken, true);
+addEventListener('unhandledrejection', broken);
+</script>
+<script type="importmap">{"imports":{"./js/mic.js":"./js/mic.js?v=e7034993de","./js/net.js":"./js/net.js?v=e7034993de","./js/phone.js":"./js/phone.js?v=e7034993de","./js/scenes.js":"./js/scenes.js?v=e7034993de","./js/scoring.js":"./js/scoring.js?v=e7034993de","./js/songs.js":"./js/songs.js?v=e7034993de","./js/stage.js":"./js/stage.js?v=e7034993de","./js/synth.js":"./js/synth.js?v=e7034993de","./js/tv.js":"./js/tv.js?v=e7034993de","./js/ultrastar.js":"./js/ultrastar.js?v=e7034993de","./js/voices.js":"./js/voices.js?v=e7034993de","./js/youtube.js":"./js/youtube.js?v=e7034993de"}}</script>
+<script src="vendor/peerjs.min.js?v=e7034993de"></script>
+<script type="module" src="js/phone.js?v=e7034993de"></script>
 </body>
 </html>

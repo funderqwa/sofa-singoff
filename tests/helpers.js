@@ -19,7 +19,7 @@ PeerServer({ port: PORT + 1000, host: '127.0.0.1', path: '/' });
 
 const browser = await chromium.launch({ args: ['--autoplay-policy=no-user-gesture-required', '--disable-features=WebRtcHideLocalIpsWithMdns'] });
 const errors = [];
-export const page = async (opts, name) => {
+export const page = async (opts, name, expectErrors = false) => {
   const c = await browser.newContext(opts), p = await c.newPage();
   await p.addInitScript((port) => {
     window.SOFA_PEER_OPTIONS = { host: '127.0.0.1', port, path: '/', secure: false, config: { iceServers: [] } };
@@ -41,8 +41,8 @@ export const page = async (opts, name) => {
     };
     Object.defineProperty(navigator.mediaDevices, 'getUserMedia', { value: get });
   }, PORT + 1000);
-  p.on('pageerror', (e) => errors.push(`${name}: ${e.message}`));
-  p.on('console', (m) => { if (m.type() === 'error' && !/ERR_INTERNET_DISCONNECTED|status of 40[14]/.test(m.text())) errors.push(`${name}: ${m.text()}`); });
+  p.on('pageerror', (e) => expectErrors || errors.push(`${name}: ${e.message}`));
+  p.on('console', (m) => { if (!expectErrors && m.type() === 'error' && !/ERR_INTERNET_DISCONNECTED|status of 40[14]/.test(m.text())) errors.push(`${name}: ${m.text()}`); });
   return p;
 };
 export const check = (ok, what) => { console.log(ok ? 'ok  ' : 'FAIL', what); if (!ok) process.exitCode = 1; };

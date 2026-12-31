@@ -61,6 +61,7 @@ let unlocked = false;
 for (const ev of ['pointerdown', 'keydown']) addEventListener(ev, () => { audio().then(() => { if (!unlocked) { unlocked = true; broadcast(); } }); });
 
 // ---------- room ----------
+let netText = '';
 function openRoom(tries = 0) {
   try { code = sessionStorage.getItem('sofa-code') || newCode(); sessionStorage.setItem('sofa-code', code); } catch { code = newCode(); }
   const url = new URL('sing.html', location.href);
@@ -73,7 +74,8 @@ function openRoom(tries = 0) {
   $('qr').innerHTML = qr.createSvgTag({ cellSize: 4, margin: 16, scalable: true });
   const p = (peer = makePeer(peerId(code)));
   const local = /^(localhost|127\.|\[::1\])/.test(location.host);
-  p.on('open', () => { $('net').textContent = local ? 'Only this computer can open this address. Put the site online so phones can join.' : 'Room is open'; });
+  netText = local ? 'Only this computer can open this address. Put the site online so phones can join.' : 'Room is open';
+  p.on('open', () => { $('net').textContent = netText; });
   p.on('connection', accept);
   p.on('call', (call) => {
     const who = () => [...players.values()].find((x) => x.conn?.peer === call.peer);
@@ -102,6 +104,7 @@ function openRoom(tries = 0) {
 
 function accept(conn) {
   let me = null;
+  setTimeout(() => { if (!conn.open && !me) $('net').textContent = "A phone found this room but can't get through. Connect it to the same Wi-Fi as this screen, not a guest network, with mobile data and VPN off."; }, 7000);
   conn.on('data', (m) => {
     if (!m || typeof m !== 'object') return;
     if (me) { me.seen = now(); if (me.away) { me.away = false; broadcast(); } }
@@ -115,6 +118,7 @@ function accept(conn) {
       }
       if (me.conn && me.conn !== conn) me.conn.close();
       me.conn = conn;
+      $('net').textContent = netText;
       me.seen = now();
       me.away = false;
       me.name = cleanName(m.name, me);

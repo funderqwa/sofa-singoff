@@ -51,7 +51,7 @@ export class Mic {
     this.stream = await navigator.mediaDevices.getUserMedia({
       audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 1 },
     });
-    await this.ctx.resume();
+    await Promise.race([this.ctx.resume(), new Promise((r) => setTimeout(r, 1500))]); // some phones never answer
     this.an = this.ctx.createAnalyser();
     this.an.fftSize = 2048;
     this.src = this.ctx.createMediaStreamSource(this.stream);

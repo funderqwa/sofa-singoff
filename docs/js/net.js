@@ -2,7 +2,8 @@
 // server only introduces them to each other; it never sees names or scores.
 // To run your own introducer, put its details here:
 // e.g. { host: 'my-server.example', port: 443, secure: true, path: '/' }
-export const PEER_OPTIONS = globalThis.SOFA_PEER_OPTIONS || {};
+// There is no relay: if the TV and phone can't reach each other directly, they can't join.
+export const PEER_OPTIONS = globalThis.SOFA_PEER_OPTIONS || { config: { iceServers: [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun.cloudflare.com:3478'] }] } };
 
 const LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ'; // no I or O: they look like 1 and 0
 export const newCode = () => Array.from(crypto.getRandomValues(new Uint8Array(4)), (n) => LETTERS[n % LETTERS.length]).join('');

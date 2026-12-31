@@ -53,6 +53,7 @@ Built-in and UltraStar songs: up to 9,000 for notes and 1,000 for finishing line
 
 Phones connect directly to the TV's browser with WebRTC. The free public PeerJS server introduces them, so the TV
 and phones need internet, and work best on the same Wi-Fi. To use your own PeerJS server, edit `docs/js/net.js`.
+There is no relay server, so guest networks, mobile data and VPNs can stop a phone from joining. The phone and the TV both say so.
 Pitch is worked out on the phone. While a song plays, the singing itself also goes to the TV's browser so everyone can hear it.
 The replay is kept in that page's memory only and is dropped at the next song. Nothing is stored online.
 
@@ -60,5 +61,6 @@ The replay is kept in that page's memory only and is dropped at the next song. N
 
     npm install
     npm start          # http://localhost:3000 (this computer only)
+    npm run stamp      # after changing scripts or styles: stops browsers mixing old and new files
     npm test           # rules, songs, pitch detection
     npm run test:e2e   # a real TV page and phones with simulated voices (needs Playwright)

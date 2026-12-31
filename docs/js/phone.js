@@ -54,12 +54,17 @@ document.addEventListener('visibilitychange', () => {
 function connect() {
   peer?.destroy();
   const p = (peer = makePeer());
-  offset = null; bestRtt = Infinity;
-  const slow = setTimeout(() => { if (p === peer && !conn?.open) again(0); }, 12000);
+  offset = null; bestRtt = Infinity; conn = null;
+  const waiting = () => p === peer && !conn?.open;
+  clearTimeout(slow); clearTimeout(hint);
+  hint = setTimeout(() => { if (waiting()) explain(p.open); }, 8000);
+  slow = setTimeout(() => { if (waiting()) again(500); }, 16000);
   p.on('open', () => {
+    clearTimeout(hint);
+    hint = setTimeout(() => { if (waiting()) explain(true); }, 7000);
     const c = (conn = p.connect(peerId(code), { serialization: 'json', reliable: true }));
     c.on('open', () => {
-      clearTimeout(slow);
+      clearTimeout(slow); clearTimeout(hint);
       send({ k: 'hello', id: myId, name: $('name').value.trim() });
       for (let i = 0; i < 8; i++) setTimeout(ping, i * 150);
     });
@@ -71,7 +76,7 @@ function connect() {
     if (e.type === 'peer-unavailable' && document.body.dataset.screen === 'join' && retry < 1) { retry++; return again(1500); }
     if (e.type === 'peer-unavailable' && document.body.dataset.screen === 'join') {
       retry = 0;
-      clearTimeout(slow);
+      clearTimeout(slow); clearTimeout(hint);
       $('joinBtn').disabled = false;
       return say(`No room called ${code}. Check the letters on the TV.`, true);
     }
@@ -79,10 +84,17 @@ function connect() {
   });
 }
 
-let timer;
+// Say why it isn't working, while it keeps trying. found: the TV answered, but there is no way through to it.
+function explain(found) {
+  if (document.body.dataset.screen !== 'join') return;
+  $('joinBtn').disabled = false;
+  say(found ? 'Found the TV, but this phone can\'t get through to it. Connect both to the same Wi-Fi (not a guest network), and turn off mobile data and any VPN on this phone.' + (/Android/.test(navigator.userAgent) ? ' On Android, also check Settings, Apps, Chrome, Permissions, and allow Nearby devices.' : '') + ' Still trying…'
+    : "Can't reach the service that links phones to the TV. Check this phone's internet, and turn off any VPN or ad blocker. Still trying…", true);
+}
+let timer, slow, hint;
 function again(wait = Math.min(6000, 800 * 2 ** retry++)) {
   if (document.body.dataset.screen !== 'join') $('lost').hidden = false;
-  else if (retry > 2) say('Still trying to reach the TV. Make sure this phone is on the same Wi-Fi.', true);
+  else if (retry > 2) explain(!!peer?.open);
   clearTimeout(timer);
   timer = setTimeout(connect, wait);
 }
@@ -101,7 +113,7 @@ function onMessage(m) {
     case 'welcome':
       retry = 0;
       $('lost').hidden = true;
-      if (conn !== called) { called = conn; peer.call(peerId(code), mic.out.stream); } // silent until a song is on
+      if (conn !== called) { called = conn; try { peer.call(peerId(code), mic.out.stream); } catch (e) { console.warn(e); } } // silent until a song is on
       $('me').textContent = m.name;
       $('ytAdd').disabled = false;
       document.body.style.setProperty('--c', m.color);
@@ -110,7 +122,7 @@ function onMessage(m) {
     case 'full': conn = null; peer.destroy(); $('joinBtn').disabled = false; show('join'); say('This room already has 8 singers.', true); break;
     case 'kick': conn = null; peer.destroy(); $('joinBtn').disabled = false; show('join'); say('The TV took you off the list. Join again any time.'); break;
     case 'songs': if (m.i === 0) incoming = []; incoming.push(...m.part); if (incoming.length >= m.of) { songs = incoming; incoming = []; drawLobby(); } break;
-    case 'lobby': lobby = m; drawLobby(); break;
+    case 'lobby': lobby = m; if (m.songs) songs = m.songs; drawLobby(); break;
     case 'note': $('ytMsg').textContent = m.text; $('ytAdd').disabled = !!m.busy; if (m.ok) $('ytLink').value = ''; break;
     case 'sync': runSync(m.times); break;
     case 'song':
