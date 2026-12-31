@@ -163,10 +163,12 @@ export function star(c, x, y, r, color, turn = 0) {
 
 const FOR = { 'auld-lang-syne': 'fireworks', 'jingle-bells': 'snow', saints: 'parade', 'drunken-sailor': 'sea', 'ball-game': 'stadium', 'amazing-grace': 'dawn', 'happy-birthday': 'party', twinkle: 'night' };
 
-export function drawScene(cv, song, t) {
-  if (cv.width !== W) { cv.width = W; cv.height = H; }
+// size: 1 is sharpest; slow screens get a smaller picture, stretched.
+export function drawScene(cv, song, t, size = 1) {
+  if (cv.width !== W * size) { cv.width = W * size; cv.height = H * size; }
   const c = cv.getContext('2d'), beat = Math.max(0, t) / (song.spb || 0.5);
   t += 5; // lead-in: never negative
+  c.setTransform(size, 0, 0, size, 0, 0);
   c.save();
   // A slow camera: drifts, and changes framing every eight bars like cuts in a video.
   const shot = Math.floor(beat / 32) % 3, zoom = [1.03, 1.16, 1.09][shot] + 0.015 * Math.sin(t * 0.2);

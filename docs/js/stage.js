@@ -3,8 +3,8 @@
 import { star } from './scenes.js';
 const CREAM = '#fff1d6', GOLD = '#ffc83d';
 
-function fit(cv) {
-  const dpr = Math.min(devicePixelRatio || 1, 2), W = cv.clientWidth, H = cv.clientHeight;
+function fit(cv, wide) {
+  const dpr = Math.min(devicePixelRatio || 1, 2, wide / cv.clientWidth), W = cv.clientWidth, H = cv.clientHeight;
   if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); }
   const c = cv.getContext('2d');
   c.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -43,8 +43,8 @@ function message(c, e, x, y, size, t) {
 }
 
 // t: song time. game.line: the lyric line on screen.
-export function drawStage(cv, game, t) {
-  const [c, W, H] = fit(cv), list = [...game.entries.values()], line = game.song.lines[game.line];
+export function drawStage(cv, game, t, wide = 1920) {
+  const [c, W, H] = fit(cv, wide), list = [...game.entries.values()], line = game.song.lines[game.line];
   if (!line) return;
   const cols = list.length > 4 && W > 700 ? 2 : 1, rows = Math.ceil(list.length / cols), w = W / cols;
   const h = Math.min(H / rows, H * (game.player ? 1 : 0.44)); // up to two singers leave the middle of the video clear
@@ -83,8 +83,8 @@ export function drawStage(cv, game, t) {
 }
 
 // YouTube videos without notes: bars appear where each singer sings, solid when in tune.
-export function drawVoices(cv, game, t) {
-  const [c, W, H] = fit(cv), list = [...game.entries.values()], rows = list.length > 4 ? 2 : 1, cols = Math.ceil(list.length / rows);
+export function drawVoices(cv, game, t, wide = 1920) {
+  const [c, W, H] = fit(cv, wide), list = [...game.entries.values()], rows = list.length > 4 ? 2 : 1, cols = Math.ceil(list.length / rows);
   const w = W / cols, h = H / rows, best = Math.max(...list.map((e) => e.score)), secs = 6;
   list.forEach((e, i) => {
     const x0 = (i % cols) * w, y0 = Math.floor(i / cols) * h, head = Math.max(26, Math.min(48, h * 0.28)), size = Math.min(head * 0.58, w / 14);

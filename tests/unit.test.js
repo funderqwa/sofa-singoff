@@ -99,3 +99,13 @@ test('YouTube playlist links', () => {
 test('files are stamped with the current version (npm run stamp)', () => {
   for (const { url, now, next } of stamped()) { assert.equal(now, next, url.pathname); assert.match(now, /js\/mic\.js\?v=\w{10}/); }
 });
+
+test('sound delay, from HDMI to casting', () => {
+  const times = [0, 700, 1700, 2300, 3500, 4400].map((x) => x + 1000);
+  for (const d of [30, 190, 640, 900, 1700, 2400, 3900]) {
+    const trace = [];
+    for (let t = 0; t < 10500; t += 8) trace.push([t, times.some((x) => t >= x + d && t < x + d + 90) ? 0.01 + Math.random() * 0.004 : Math.random() * 3e-4]);
+    const got = delayFromTrace(trace, times);
+    assert.ok(got !== null && Math.abs(got - d) < 12, `${d}: ${got}`);
+  }
+});

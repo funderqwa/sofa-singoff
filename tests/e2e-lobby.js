@@ -16,9 +16,9 @@ const beeps = phones.slice(0, 2).map((p) => p.evaluate(() => new Promise((r) => 
 await tv.click('#sync');
 for (const [i, b] of beeps.entries()) {
   const t = await b; // about 900 ms before the first beep
-  await phones[i].evaluate((x) => window.voice(Array.from({ length: 6 }, (_, k) => ({ midi: 93, dur: 0.09, at: x + 900 + k * 850 })), { gain: 0.1, delay: 230 }), t);
+  await phones[i].evaluate((x) => window.voice([0, 700, 1700, 2300, 3500, 4400].map((k) => ({ midi: 93, dur: 0.09, at: x + 900 + k })), { gain: 0.1, delay: 230 }), t);
 }
-await tv.waitForFunction(() => /in sync/.test(document.getElementById('syncMsg').textContent), null, { timeout: 12000 });
+await tv.waitForFunction(() => /in sync/.test(document.getElementById('syncMsg').textContent), null, { timeout: 15000 });
 console.log(await tv.textContent('#syncMsg'));
 check(/Everyone/.test(await tv.textContent('#syncMsg')), 'sound sync works');
 for (const [w, h] of [[1280, 720], [390, 844]]) { await tv.setViewportSize({ width: w, height: h }); await tv.screenshot({ path: `${SHOTS}/tv-${w}.png` }); check(await tv.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `no sideways scroll at ${w}px`); }

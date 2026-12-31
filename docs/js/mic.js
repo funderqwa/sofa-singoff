@@ -100,9 +100,12 @@ export class Mic {
       this.an.getFloatTimeDomainData(small);
       trace.push([performance.now(), goertzel(small, small.length - 512, this.ctx.sampleRate, SYNC_HZ)]);
     }, 8);
-    await new Promise((r) => setTimeout(r, Math.max(0, times.at(-1) + 750 - performance.now())));
+    const until = (t) => new Promise((r) => setTimeout(r, Math.max(0, t - performance.now())));
+    await until(times.at(-1) + 750);
+    let delay = delayFromTrace(trace, times);
+    if (delay === null) { await until(times.at(-1) + 4300); delay = delayFromTrace(trace, times); } // casting can be seconds behind
     clearInterval(id);
-    return delayFromTrace(trace, times);
+    return delay;
   }
 
   stop() {
@@ -112,18 +115,20 @@ export class Mic {
   }
 }
 
-export function delayFromTrace(trace, times) {
+export function delayFromTrace(trace, times, longest = 4200) {
   const sorted = trace.map((x) => x[1]).sort((a, b) => a - b);
-  const quiet = sorted[Math.floor(sorted.length * 0.4)] || 0;
-  const delays = [];
-  for (const t0 of times) {
-    const win = trace.filter(([t]) => t >= t0 - 5 && t <= t0 + 700);
-    const peak = Math.max(0, ...win.map((x) => x[1]));
-    if (peak < 2e-4 || peak < quiet * 5) continue;
-    delays.push(win.find((x) => x[1] >= peak * 0.4)[0] - t0);
+  const quiet = sorted[Math.floor(sorted.length * 0.4)] || 0, peak = sorted[Math.floor(sorted.length * 0.985)] || 0;
+  if (peak < 2e-4 || peak < quiet * 5) return null;
+  const starts = [];
+  let below = -1e9;
+  for (const [t, v] of trace) if (v < peak * 0.35) below = t; else if (t - below < 60 && t - (starts.at(-1) ?? -1e9) > 300) { starts.push(t); below = -1e9; }
+  // The beeps are unevenly spaced, so only the true delay lines up with most of them.
+  let best = null;
+  for (const s of starts) for (const t0 of times) {
+    const d = s - t0;
+    if (d < -5 || d > longest) continue;
+    const near = times.map((x) => starts.map((y) => y - x).find((y) => Math.abs(y - d) < 45)).filter((x) => x !== undefined).sort((a, b) => a - b);
+    if (!best || near.length > best.length) best = near;
   }
-  if (delays.length < 3) return null;
-  delays.sort((a, b) => a - b);
-  const mid = delays[delays.length >> 1];
-  return delays.filter((d) => Math.abs(d - mid) < 45).length >= 3 ? Math.max(0, mid) : null;
+  return best && best.length >= (best[0] > 700 ? 4 : 3) ? Math.max(0, best[best.length >> 1]) : null;
 }

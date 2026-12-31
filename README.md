@@ -21,6 +21,9 @@ The bars show one line of the song at a time and fill in your colour as you hit 
 Your voice comes softly out of the TV; set it with the **Voices** slider (0 turns it off). Afterwards, **Hear it back**
 replays the performance until the next song.
 
+Plug the computer in with HDMI, or open the game in the TV's own browser. Casting or screen mirroring puts the TV seconds behind;
+**Sync the sound** detects that. On slow computers the background gets simpler so the bars keep up.
+
 If the TV starts to howl or echo, turn **Voices** down and keep phones away from its speakers.
 Keep the TV volume moderate: phones ignore sound that is only as loud as the TV was during the intro.
 

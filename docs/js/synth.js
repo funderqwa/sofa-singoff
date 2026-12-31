@@ -68,41 +68,60 @@ function drums(ctx, out) {
   };
 }
 
+// A browser keeps every scheduled note busy for a whole rendering, so a song in one go
+// takes ages. In short pieces, each with only its own notes, it takes a moment.
+const PIECE = 3; // seconds
+async function renderPieces(events, channels, seconds, withKit) {
+  const out = new AudioBuffer({ numberOfChannels: channels, length: Math.ceil(seconds * RATE), sampleRate: RATE });
+  const Off = window.OfflineAudioContext || window.webkitOfflineAudioContext, pieces = new Map();
+  for (const e of events) { const k = Math.floor(e.at / PIECE); if (!pieces.has(k)) pieces.set(k, []); pieces.get(k).push(e); }
+  const todo = [...pieces];
+  await Promise.all(Array.from({ length: Math.min(3, navigator.hardwareConcurrency || 2) }, async () => {
+    while (todo.length) {
+      const [k, list] = todo.shift(), from = k * PIECE;
+      const ctx = new Off(channels, Math.ceil((Math.max(...list.map((e) => e.end)) - from) * RATE), RATE), kit = withKit && drums(ctx, ctx.destination);
+      for (const e of list) e.play(ctx, Math.max(0, e.at - from), kit);
+      const got = await ctx.startRendering();
+      for (let ch = 0; ch < channels; ch++) {
+        const to = out.getChannelData(ch), part = got.getChannelData(ch), at = Math.round(from * RATE), n = Math.min(part.length, to.length - at);
+        for (let i = 0; i < n; i++) to[at + i] += part[i];
+      }
+    }
+  }));
+  return out;
+}
+
 export async function renderSong(song) {
-  const Off = window.OfflineAudioContext || window.webkitOfflineAudioContext;
-  const len = Math.ceil((song.duration + 0.5) * RATE);
-  const band = new Off(2, len, RATE), guide = new Off(1, len, RATE);
-  const bus = band.createDynamicsCompressor();
-  bus.connect(band.destination);
-  const { spb, bpb } = song;
+  const { spb, bpb } = song, band = [], guide = [];
   const slow = song.bpm < 100, cut = bpb === 4 && song.bpm > 140;
-  const kit = drums(band, bus);
+  const add = (at, lasts, play) => band.push({ at, end: at + lasts, play });
 
   for (const c of song.chords) {
-    const at = c.beat * spb, root = 36 + c.root + (c.root < 4 ? 12 : 0), chord = c.tones.map((t) => 48 + c.root + t + (c.root < 5 ? 12 : 0));
-    chord.forEach((m, i) => tone(band, bus, { type: 'sawtooth', freq: hz(m), at, dur: c.beats * spb * 0.95, gain: 0.028, attack: 0.05, release: 0.25, cutoff: 1100 + i * 120 }));
+    const start = c.beat * spb, root = 36 + c.root + (c.root < 4 ? 12 : 0), chord = c.tones.map((t) => 48 + c.root + t + (c.root < 5 ? 12 : 0)), dur = c.beats * spb * 0.95;
+    add(start, dur + 0.6, (ctx, at) => chord.forEach((m, i) => tone(ctx, ctx.destination, { type: 'sawtooth', freq: hz(m), at, dur, gain: 0.028, attack: 0.05, release: 0.25, cutoff: 1100 + i * 120 })));
     for (let b = 0; b < c.beats; b++) {
-      const t = at + b * spb, inBar = (c.beat + b) % bpb;
+      const t = start + b * spb, inBar = (c.beat + b) % bpb;
       const bass = bpb === 3 ? inBar === 0 : cut ? inBar % 2 === 0 : true;
       if (bass) {
-        const fifth = bpb === 4 && inBar === 2 && c.beats >= bpb;
-        tone(band, bus, { type: 'triangle', freq: hz(root + (fifth ? 7 : 0)), at: t, dur: spb * (cut ? 1.5 : 0.85), gain: 0.34, release: 0.06 });
+        const fifth = bpb === 4 && inBar === 2 && c.beats >= bpb, len = spb * (cut ? 1.5 : 0.85);
+        add(t, len + 0.2, (ctx, at) => tone(ctx, ctx.destination, { type: 'triangle', freq: hz(root + (fifth ? 7 : 0)), at, dur: len, gain: 0.34, release: 0.06 }));
       }
       const strum = bpb === 3 ? inBar > 0 : cut ? inBar % 2 === 1 : true;
-      if (strum) chord.forEach((m, i) => pluck(band, bus, hz(m + 12), t + i * 0.012, 0.055, (i - 1) * 0.35));
+      if (strum) add(t, 0.6, (ctx, at) => chord.forEach((m, i) => pluck(ctx, ctx.destination, hz(m + 12), at + i * 0.012, 0.055, (i - 1) * 0.35)));
       if (!slow) {
-        if (bpb === 3 ? inBar === 0 : inBar === 0 || inBar === 2) kit.kick(t);
-        if (bpb === 3 ? inBar > 0 : inBar === 1 || inBar === 3) kit.snare(t);
-        kit.hat(t);
-        if (!cut) kit.hat(t + spb / 2, 0.04);
-      } else if (inBar === 0) kit.hat(t, 0.05);
+        add(t, spb / 2 + 0.3, (ctx, at, kit) => {
+          if (bpb === 3 ? inBar === 0 : inBar === 0 || inBar === 2) kit.kick(at);
+          if (bpb === 3 ? inBar > 0 : inBar === 1 || inBar === 3) kit.snare(at);
+          kit.hat(at);
+          if (!cut) kit.hat(at + spb / 2, 0.04);
+        });
+      } else if (inBar === 0) add(t, 0.2, (ctx, at, kit) => kit.hat(at, 0.05));
     }
   }
-  const lead = (ctx, n, gain) => {
-    tone(ctx, ctx.destination, { type: 'triangle', freq: hz(n.midi), at: n.start, dur: n.dur, gain, attack: 0.02 });
-    tone(ctx, ctx.destination, { type: 'sine', freq: hz(n.midi + 12), at: n.start, dur: n.dur, gain: gain * 0.4, attack: 0.02 });
-  };
-  for (const n of [...song.introNotes, ...song.notes]) lead(guide, n, 0.3);
-  const [a, b] = await Promise.all([band.startRendering(), guide.startRendering()]);
-  return { band: a, guide: b };
+  for (const n of [...song.introNotes, ...song.notes]) guide.push({ at: n.start, end: n.start + n.dur + 0.2, play: (ctx, at) => {
+    tone(ctx, ctx.destination, { type: 'triangle', freq: hz(n.midi), at, dur: n.dur, gain: 0.3, attack: 0.02 });
+    tone(ctx, ctx.destination, { type: 'sine', freq: hz(n.midi + 12), at, dur: n.dur, gain: 0.12, attack: 0.02 });
+  } });
+  const long = song.duration + 0.5;
+  return { band: await renderPieces(band, 2, long, true), guide: await renderPieces(guide, 1, long, false) };
 }

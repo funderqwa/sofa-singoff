@@ -310,8 +310,8 @@ $('sync').onclick = async () => {
   $('sync').disabled = true;
   $('syncMsg').textContent = 'Quiet please: playing six beeps…';
   const t0 = ctx.currentTime + 0.9, base = now() - ctx.currentTime * 1000, times = [];
-  for (let i = 0; i < 6; i++) {
-    const at = t0 + i * 0.85, o = ctx.createOscillator(), g = ctx.createGain();
+  for (const gap of [0, 0.7, 1.7, 2.3, 3.5, 4.4]) {
+    const at = t0 + gap, o = ctx.createOscillator(), g = ctx.createGain();
     o.frequency.value = SYNC_HZ;
     g.gain.setValueAtTime(0, at);
     g.gain.linearRampToValueAtTime(0.7, at + 0.004);
@@ -327,19 +327,46 @@ $('sync').onclick = async () => {
     if (p.mic) p.mic.measureDelay(times).then((d) => synced(p, d));
     else p.conn.send({ k: 'sync', times });
   }
-  setTimeout(() => {
+  // Done when every phone has answered; a cast screen can take four more seconds.
+  const began = now(), wait = setInterval(() => {
+    if (now() - began < 10800 && who.some((p) => p.syncing === true)) return;
+    clearInterval(wait);
     $('sync').disabled = false;
-    const ok = who.filter((p) => p.syncing === 'ok');
-    $('syncMsg').textContent = ok.length === who.length ? 'Everyone is in sync.' : `${ok.length} of ${who.length} in sync. For the rest, turn the TV up, hold the phone out and try again.`;
+    const ok = who.filter((p) => p.syncing === 'ok'), late = Math.max(0, ...ok.map((p) => p.delay)) / 1000;
+    $('syncMsg').textContent = late > 0.45 ? `This screen is ${late.toFixed(1)} seconds behind. Casting or mirroring does that. For no lag, use an HDMI cable or open the game in the TV's own browser. Voices stay off until then.`
+      : ok.length === who.length ? 'Everyone is in sync.' : `${ok.length} of ${who.length} in sync. For the rest, turn the TV up, hold the phone out and try again.`;
     who.forEach((p) => { p.syncing = false; });
     drawPlayers();
-  }, 7400);
+  }, 200);
 };
 function synced(p, delay) {
-  if (!p.syncing || typeof delay !== 'number' || !(delay >= 0 && delay <= 700)) return;
+  if (p.syncing && delay === null) p.syncing = 'no';
+  if (!p.syncing || typeof delay !== 'number' || !(delay >= 0 && delay <= 4200)) return;
   p.delay = delay;
   p.syncing = 'ok';
 }
+
+// ---------- keeping up on slow screens ----------
+// When frames come late, draw less: a smaller background, then a still one. Late
+// drawing also holds up the phones' messages, so this is what keeps the bars live.
+const LOOKS = [
+  { scene: 1, every: 2, wide: 1920 }, { scene: 0.5, every: 4, wide: 1280 }, { scene: 0.5, every: 0, wide: 960 }, { scene: 0.5, every: 0, wide: 800, half: true },
+];
+const pace = { look: Math.max(0, Math.min(3, (mem('look') || 0) - 1)), gaps: [], last: 0, before: null, fixed: false, n: 0 };
+function keepPace() {
+  const T = now(), gap = T - pace.last;
+  pace.last = T; pace.n++;
+  if (gap > 1000 || pace.fixed) return;
+  pace.gaps.push(gap);
+  if (pace.gaps.length < 40) return;
+  const mid = pace.gaps.sort((a, b) => a - b)[20];
+  pace.gaps = [];
+  if (pace.before && mid > pace.before * 0.85) { pace.look = pace.from; pace.fixed = true; mem('look', pace.look); return; } // no help: the screen itself is slow, or 30 Hz
+  pace.before = null;
+  if (mid > 25 && pace.look < 3) { pace.before = mid; pace.from = pace.look; pace.look++; }
+  mem('look', pace.look);
+}
+const lagging = () => Math.max(0, ...active().map((p) => p.delay || 0)) > 450;
 
 // ---------- the song ----------
 function go(name) {
@@ -348,12 +375,12 @@ function go(name) {
   for (const s of ['splash', 'lobby', 'stage', 'results']) $(s).hidden = s !== name;
 }
 const firstNote = () => (game.video ? game.begun + LISTEN : game.t0 + (game.song.lines[0].start + game.nudge) * 1000);
-const songMessage = (p) => ({ k: 'song', title: game.song.title, video: !!game.video, voices: $('volVoice').value > 0, gate: p?.gate, firstNote: firstNote() });
+const songMessage = (p) => ({ k: 'song', title: game.song.title, video: !!game.video, voices: $('volVoice').value > 0 && !lagging(), gate: p?.gate, firstNote: firstNote() });
 const nudges = mem('nudge') || {};
 const entriesFor = (make) => new Map(active().slice(0, MAX).map((p) => [p.id, { p, scorer: make(), trail: [], fills: [], miss: [], pop: null, shown: 0, score: 0 }]));
 function callIn(g) {
   for (const { p } of g.entries.values()) {
-    if (p.mic) { p.mic.live = $('volVoice').value > 0; p.mic.startBleed(); p.bleed = true; } else if (p.conn?.open) p.conn.send(songMessage(p));
+    if (p.mic) { p.mic.live = $('volVoice').value > 0 && !lagging(); p.mic.startBleed(); p.bleed = true; } else if (p.conn?.open) p.conn.send(songMessage(p));
   }
 }
 function startTape() {
@@ -379,7 +406,9 @@ async function start() {
       song.cache = buf;
     }
     const lead = Math.max(1.2, 3.5 - song.lines[0].start), at = ctx.currentTime + lead;
-    const nodes = [[buf.band, bandGain], [buf.guide, guideGain]].filter(([b]) => b).map(([b, g]) => {
+    let bandOut = bandGain;
+    if (song.builtin) { bandOut = ctx.createDynamicsCompressor(); bandOut.connect(bandGain); }
+    const nodes = [[buf.band, bandOut], [buf.guide, guideGain]].filter(([b]) => b).map(([b, g]) => {
       const s = ctx.createBufferSource();
       s.buffer = b;
       s.connect(g);
@@ -487,7 +516,8 @@ function tickVideo() {
     e.shown += (e.score - e.shown) * 0.15;
     e.trail = e.trail.filter((x) => x[0] > t - 6.2);
   }
-  drawVoices($('lanes'), g, t);
+  keepPace();
+  if (!LOOKS[pace.look].half || pace.n % 2) drawVoices($('lanes'), g, t, LOOKS[pace.look].wide);
   requestAnimationFrame(tickVideo);
 }
 // How each singer did, in the same shape for both kinds of song.
@@ -525,7 +555,7 @@ function tick() {
   if (!game || game.asked) return;
   const g = game, t = ctx.currentTime - g.at;
   g.t0 += (now() - t * 1000 - g.t0) * 0.05; // follow the sound card's clock
-  if ($('film').hidden) { if ((g.odd = !g.odd)) drawScene($('scene'), g.song, t); } else {
+  if ($('film').hidden) { const look = LOOKS[pace.look]; if (g.drawn !== look || (look.every && pace.n % look.every === 0)) { g.drawn = look; drawScene($('scene'), g.song, t, look.scene); } } else {
     const f = $('film'), want = t + g.song.videoGap;
     if (want >= 0 && f.paused && !f.ended) f.play().catch(() => {});
     if (want >= 0 && f.readyState > 1 && Math.abs(f.currentTime - want) > 0.25 && want < f.duration && now() - (g.sought || 0) > 1500) { g.sought = now(); f.currentTime = want; }
@@ -540,7 +570,7 @@ function step(g, clock) {
   for (const e of g.entries.values()) {
     if (e.p.bleed && t > g.song.lines[0].start - 0.25) { e.p.mic?.endBleed(); e.p.bleed = false; }
     let w = null;
-    for (const r of e.scorer.closeLines(t - 0.45)) { e.pop = { ...r, at: t }; w = r.word; e.rating = rankTitle(e.scorer.average * 10000); }
+    for (const r of e.scorer.closeLines(t - Math.max(0.45, 0.31 + (e.p.delay ?? 0) / 1000))) { e.pop = { ...r, at: t }; w = r.word; e.rating = rankTitle(e.scorer.average * 10000); }
     const score = (e.score = e.scorer.score);
     if (w || (score !== e.sent && t - (e.sentAt ?? -9) > 0.4)) {
       e.sent = score; e.sentAt = t;
@@ -551,7 +581,8 @@ function step(g, clock) {
     e.fills = e.fills.filter((x) => x.b > t - 20);
   }
   lyrics(t);
-  drawStage($('lanes'), g, t);
+  keepPace();
+  if (!LOOKS[pace.look].half || pace.n % 2) drawStage($('lanes'), g, t, LOOKS[pace.look].wide);
   $('through').style.transform = `scaleX(${Math.max(0, Math.min(1, t / g.end))})`;
   return t > g.end + 0.6;
 }
@@ -683,4 +714,4 @@ broadcast();
 loadSaved().then((s) => { if (s.length) { songs = [...s, ...songs]; broadcast(); } }).catch(() => {});
 
 // Read-only peek for the automated tests.
-window.sofa = { get voices() { return voices; }, get tape() { return tape; }, get game() { return game && { t0: game.t0 + performance.timeOrigin, video: game.video, begun: game.begun && game.begun + performance.timeOrigin, notes: (game.song.notes || []).map(({ start, dur, midi }) => ({ start, dur, midi })), intro: game.song.introNotes }; } };
+window.sofa = { get look() { return pace.look; }, get delays() { return [...players.values()].map((p) => p.delay); }, get voices() { return voices; }, get tape() { return tape; }, get game() { return game && { t0: game.t0 + performance.timeOrigin, video: game.video, begun: game.begun && game.begun + performance.timeOrigin, notes: (game.song.notes || []).map(({ start, dur, midi }) => ({ start, dur, midi })), intro: game.song.introNotes }; } };
