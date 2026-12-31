@@ -29,6 +29,9 @@ Keep the TV volume moderate: phones ignore sound that is only as loud as the TV 
 Paste a link to a karaoke video on the TV or on any phone. It plays in YouTube's own player and the link is kept in the
 TV's browser. The phones listen for the first 8 seconds to learn how loud the music is, so don't sing yet. The game can't know a
 video's tune, so it scores steady, in-tune singing and how much of the song you sang. **Finish and score** ends early.
+
+A link to a whole **playlist** adds all its songs at once (YouTube shows other sites the first 200). It must be public or unlisted.
+YouTube blocks some playlists from opening on other sites, and mixes can't be added.
 Some videos can't be played on other sites; the game says so when you add them.
 
 ## Your own songs

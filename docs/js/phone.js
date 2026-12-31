@@ -6,7 +6,7 @@ const store = (k, v) => { try { return v === undefined ? localStorage.getItem(k)
 
 let mic, peer, conn, code = '', offset = null, bestRtt = Infinity, retry = 0, wake;
 let singing = false, bleedUntil = 0, video = false, queue = [], lobby = null, out = false;
-let called = null;
+let called = null, songs = [], incoming = [];
 let myId = store('sofa-id');
 if (!myId) { myId = crypto.randomUUID?.() || String(Math.random()).slice(2); store('sofa-id', myId); }
 
@@ -103,13 +103,15 @@ function onMessage(m) {
       $('lost').hidden = true;
       if (conn !== called) { called = conn; peer.call(peerId(code), mic.out.stream); } // silent until a song is on
       $('me').textContent = m.name;
+      $('ytAdd').disabled = false;
       document.body.style.setProperty('--c', m.color);
       if (document.body.dataset.screen === 'join' || !m.playing) { singing = mic.live = false; show('wait'); }
       break;
     case 'full': conn = null; peer.destroy(); $('joinBtn').disabled = false; show('join'); say('This room already has 8 singers.', true); break;
     case 'kick': conn = null; peer.destroy(); $('joinBtn').disabled = false; show('join'); say('The TV took you off the list. Join again any time.'); break;
+    case 'songs': if (m.i === 0) incoming = []; incoming.push(...m.part); if (incoming.length >= m.of) { songs = incoming; incoming = []; drawLobby(); } break;
     case 'lobby': lobby = m; drawLobby(); break;
-    case 'note': $('ytMsg').textContent = m.text; $('ytAdd').disabled = false; if (m.ok) $('ytLink').value = ''; break;
+    case 'note': $('ytMsg').textContent = m.text; $('ytAdd').disabled = !!m.busy; if (m.ok) $('ytLink').value = ''; break;
     case 'sync': runSync(m.times); break;
     case 'song':
       singing = true;
@@ -163,7 +165,10 @@ async function runSync(times) {
 }
 
 function drawLobby() {
-  $('pick').replaceChildren(...lobby.songs.map((s) => {
+  if (!lobby) return;
+  const find = $('find').value.trim().toLowerCase();
+  $('find').hidden = songs.length <= 12 && !find;
+  $('pick').replaceChildren(...songs.filter((s) => !find || s.title.toLowerCase().includes(find)).map((s) => {
     const li = document.createElement('li'), b = document.createElement('button');
     b.type = 'button';
     b.textContent = s.title;
@@ -176,10 +181,12 @@ function drawLobby() {
   $('sit').textContent = out ? "I'm singing the next one" : 'Sit this one out';
   $('go').disabled = !lobby.ready;
 }
+$('find').oninput = drawLobby;
 $('ytForm').onsubmit = (e) => {
   e.preventDefault();
   if (!$('ytLink').value.trim()) return;
-  $('ytMsg').textContent = 'Checking the video…';
+  $('ytMsg').textContent = 'Checking the link…';
+  $('ytAdd').disabled = true;
   send({ k: 'yt', url: $('ytLink').value.trim().slice(0, 500) });
 };
 $('sit').onclick = () => send({ k: 'out', out: !out });

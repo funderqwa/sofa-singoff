@@ -41,7 +41,7 @@ button:disabled{opacity:.45;cursor:default}
 #players button{min-height:32px;padding:0 10px;border-width:0;font-size:20px;grid-row:1/3;grid-column:3}
 #players .lvl{grid-column:1/-1;height:5px;border-radius:3px;background:#fff1d626;overflow:hidden}
 #players .lvl i{display:block;height:100%;background:var(--c);transform-origin:0 0;transform:scaleX(0)}
-#songList{display:flex;flex-direction:column;gap:4px;overflow:auto;max-height:min(56vh,760px)}
+#songList{display:flex;flex-direction:column;gap:4px;overflow:auto;max-height:min(52vh,760px)}
 #songList li{display:flex;gap:4px}
 #songList button.song{flex:1;display:flex;justify-content:space-between;gap:12px;align-items:baseline;text-align:start;border:0;border-radius:10px;padding:10px 14px}
 #songList button.song b{font-size:clamp(17px,1.4vw,24px)}
@@ -59,12 +59,19 @@ input[type=range]{accent-color:var(--brass);width:130px;min-height:44px}
 .yt a{color:var(--brass);font-weight:700;font-size:15px;padding:10px 0}
 .phone .yt{width:min(400px,100%)}
 #songList button.song b{overflow-wrap:anywhere}
+#songMsg:empty{display:none}
+#find{width:100%;min-height:44px;padding:0 14px;border:2px solid #fff1d680;border-radius:10px;background:none;font-size:16px}
+#songList .list{align-items:center;gap:12px;padding:10px 14px 2px;color:var(--brass)}
+#songList .list b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#songList .list span{flex:1 0 auto;font-size:15px;color:var(--cream)}
+#songList .list button{flex:none;min-height:36px;padding:2px 14px;border-width:1px;font-size:15px;color:var(--cream)}
+.offstage{position:fixed;left:-9999px;top:0;width:320px;height:200px}
 body.drop #lobby{outline:6px dashed var(--brass);outline-offset:-12px}
 @media(max-width:900px){#lobby{grid-template:"head" auto "ticket" auto "singers" auto "songs" auto "foot" auto/minmax(0,1fr)}#songList{max-height:none}#lobby footer .go{margin:0;width:100%}}
 @media(max-width:480px){.ticket{flex-direction:column;text-align:center}#songList button.song{flex-direction:column;gap:0}#songList button.song span{max-width:none}}
 /* Short screens (720p TVs, laptops): tighten up, and keep Start in view */
 @media(min-width:901px){#lobby footer{position:sticky;bottom:0;margin:0 calc(clamp(16px,2.4vw,44px)*-1) calc(clamp(16px,2.4vw,44px)*-1);padding:12px clamp(16px,2.4vw,44px);background:#2a0810e6}}
-@media(min-width:901px) and (max-height:820px){#lobby{gap:12px;padding-top:12px}#lobby header h1{font-size:40px}#qr{width:150px}#code{font-size:56px}.ticket,.singers,.songs{padding:12px 16px}#songList{max-height:calc(100vh - 300px)}#lobby footer .go{padding:8px 30px}}
+@media(min-width:901px) and (max-height:820px){#lobby{gap:12px;padding-top:12px}#lobby header h1{font-size:40px}#qr{width:150px}#code{font-size:56px}.ticket,.singers,.songs{padding:12px 16px}.songs{max-height:calc(100dvh - 160px)}#songList{max-height:none;min-height:0}.songs>:not(#songList){flex:none}#lobby footer .go{padding:8px 30px}}
 
 /* Start-up */
 #splash{position:fixed;inset:0;width:100%;border:0;border-radius:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5vh;background:radial-gradient(ellipse 46vw 60vh at 50% 46%,#ffe9b84d,#ffe9b81f 60%,#0000 62%),radial-gradient(ellipse at center,#0000 40%,#1e030ab3)}
@@ -134,7 +141,8 @@ body.video #curtain,body.video.words #count{display:none}
 .mic svg{position:relative;width:40px;color:var(--ink);fill:var(--ink)}
 .mic.big{width:min(52vw,220px);height:min(52vw,220px);margin:auto 0 0}
 .mic.big svg{width:32%}
-#pick{width:min(400px,100%);display:grid;gap:4px}
+#pick{width:min(400px,100%);display:grid;gap:4px;max-height:56dvh;overflow:auto}
+.phone #find{width:min(400px,100%)}
 #pick button{width:100%;border:0;border-radius:10px;background:#2a0810b3;text-align:start}
 #pick button[aria-pressed=true]{background:var(--cream);color:var(--ink)}
 #wait .go{position:sticky;bottom:max(14px,env(safe-area-inset-bottom));box-shadow:0 0 0 6px #6f1022}

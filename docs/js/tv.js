@@ -4,7 +4,7 @@ import { Scorer, VoiceScorer, title as rankTitle, word } from './scoring.js';
 import { readFiles, saveSong, deleteSong, loadSaved } from './ultrastar.js';
 import { Mic, SYNC_HZ } from './mic.js';
 import { drawStage, drawVoices } from './stage.js';
-import { lookUp, openPlayer } from './youtube.js';
+import { lookUp, lookUpPlaylist, openPlayer, parsePlaylist, parseYouTube } from './youtube.js';
 import { drawScene } from './scenes.js';
 import { Voices } from './voices.js';
 import { makePeer, newCode, peerId } from './net.js';
@@ -144,7 +144,10 @@ function fromPhone(p, m) {
     for (const f of m.f.slice(0, 20)) if (Array.isArray(f)) frame(p, Number(f[0]), f[1] === null ? null : Number(f[1]), Number(f[2]) || 0);
   } else if (m.k === 'synced') synced(p, m.delay);
   else if (m.k === 'gate') p.gate = Number(m.g) || 0;
-  else if (m.k === 'yt') addVideo(m.url).then((r) => { if (p.conn?.open) p.conn.send({ k: 'note', ...r }); });
+  else if (m.k === 'yt') {
+    const tell = (r) => { if (p.conn?.open) p.conn.send({ k: 'note', ...r }); };
+    addVideo(String(m.url), (text) => tell({ text, busy: true })).then(tell);
+  }
   else if (m.k === 'next' && screen === 'results') showLobby();
   else if (screen !== 'lobby') return;
   else if (m.k === 'pick' && songs.some((s) => s.id === m.id)) { selected = m.id; broadcast(); }
@@ -154,13 +157,19 @@ function fromPhone(p, m) {
 
 const here = (p) => !!p.mic || (!!p.conn?.open && !p.away);
 const active = () => [...players.values()].filter((p) => !p.out && here(p));
+// One message can hold about 16 KB, so a long song list goes out in parts, and only when it changed.
+function sendSongs(conn) {
+  if (conn.songs === songs) return;
+  conn.songs = songs;
+  for (let i = 0; i < songs.length; i += 20) conn.send({ k: 'songs', i, of: songs.length, part: songs.slice(i, i + 20).map((s) => ({ id: s.id, title: s.title.slice(0, 90) })) });
+}
 function broadcast() {
   drawPlayers(); drawSongs();
   const msg = {
-    k: 'lobby', selected, songs: songs.map((s) => ({ id: s.id, title: s.title })),
+    k: 'lobby', selected,
     out: [...players.values()].filter((p) => p.out).map((p) => p.id), ready: unlocked && active().length > 0,
   };
-  for (const p of players.values()) if (p.conn?.open) p.conn.send(msg);
+  for (const p of players.values()) if (p.conn?.open) { sendSongs(p.conn); p.conn.send(msg); }
   $('start').disabled = !active().length || starting;
 }
 
@@ -186,32 +195,69 @@ function remove(p) {
   broadcast();
 }
 function drawSongs() {
-  $('songList').replaceChildren(...songs.map((s) => {
+  const find = $('find').value.trim().toLowerCase(), counts = new Map();
+  $('find').hidden = songs.length <= 12 && !find;
+  for (const s of songs) if (s.from) counts.set(s.from.id, (counts.get(s.from.id) || 0) + 1);
+  const shown = songs.filter((s) => !find || `${s.title} ${s.artist}`.toLowerCase().includes(find));
+  let group = null;
+  const rows = shown.flatMap((s) => {
     const b = el('button', { type: 'button', className: 'song', onclick: () => { selected = s.id; broadcast(); } }, el('b', { textContent: s.title }), el('span', { textContent: s.artist }));
     b.setAttribute('aria-pressed', s.id === selected);
-    const li = el('li', {}, b);
+    const li = el('li', {}, b), g = s.from?.id ?? null, head = [];
+    if (g !== group) {
+      group = g;
+      head.push(g ? el('li', { className: 'list' }, el('b', { textContent: s.from.title }), el('span', { textContent: `${counts.get(g)} songs` }), el('button', { type: 'button', textContent: 'Remove playlist', onclick: () => removeWhere((x) => x.from?.id === g) }))
+        : el('li', { className: 'list' }, el('b', { textContent: 'More songs' })));
+    }
     if (!s.builtin) li.append(el('button', { type: 'button', className: 'del', textContent: '×', ariaLabel: `Remove ${s.title}`, onclick: () => { songs = songs.filter((x) => x !== s); if (s.yt && !s.lines) keepVideos(); else deleteSong(s.id).catch(() => {}); if (selected === s.id) selected = songs[0].id; broadcast(); } }));
-    return li;
-  }));
+    return [...head, li];
+  });
+  $('songList').replaceChildren(...(rows.length ? rows : [el('li', { className: 'list', textContent: 'No songs match that search.' })]));
 }
+$('find').oninput = drawSongs;
+function removeWhere(test) {
+  songs = songs.filter((x) => !test(x));
+  if (!songs.some((s) => s.id === selected)) selected = songs[0].id;
+  $('find').value = '';
+  keepVideos();
+  broadcast();
+}
+const MAX_VIDEOS = 400;
 const keepVideos = () => mem('youtube', songs.filter((s) => s.yt && !s.lines));
-async function addVideo(link) {
+async function addVideo(link, say = () => {}) {
   try {
-    if (songs.filter((s) => s.yt).length >= 100) throw new Error('The list is full. Remove some videos first.');
+    const list = parsePlaylist(link), one = parseYouTube(link);
+    if (list && !one) return await addPlaylist(list, say);
+    if (songs.filter((s) => s.yt).length >= MAX_VIDEOS) throw new Error('The list is full. Remove some videos first.');
     const s = await lookUp(link);
     songs = [s, ...songs.filter((x) => x.id !== s.id)];
     if (screen === 'lobby') selected = s.id;
     keepVideos();
     broadcast();
-    return { ok: true, text: `Added ${s.title}` };
+    return { ok: true, text: `Added ${s.title}.${list && !/^RD/.test(list) ? " For the whole playlist, copy the link from the playlist's own page." : ''}` };
   } catch (e) { return { ok: false, text: e.message }; }
+}
+async function addPlaylist(list, say) {
+  say('Opening the playlist…');
+  const { name, songs: got, skipped } = await lookUpPlaylist(list, (n, of) => say(`Checking the songs: ${n} of ${of}`));
+  const rest = songs.filter((s) => s.from?.id !== list), have = new Set(rest.map((s) => s.id)); // adding it again refreshes it
+  const room = MAX_VIDEOS - rest.filter((s) => s.yt).length, fresh = got.filter((s) => !have.has(s.id)), add = fresh.slice(0, Math.max(0, room));
+  if (fresh.length && !add.length) throw new Error('The list is full. Remove some videos first.');
+  songs = [...add, ...rest];
+  if (screen === 'lobby') selected = (add[0] || got[0]).id;
+  $('find').value = '';
+  keepVideos();
+  broadcast();
+  const n = (x) => `${x} ${x === 1 ? 'song' : 'songs'}`;
+  return { ok: true, text: [add.length ? `Added ${n(add.length)} from ${name}.` : `You already have every song in ${name}.`,
+    skipped ? `Skipped ${n(skipped)} that can't be played on other sites.` : '', fresh.length > add.length ? 'The list is full, so the rest were left out.' : ''].filter(Boolean).join(' ') };
 }
 $('ytForm').onsubmit = async (e) => {
   e.preventDefault();
   if (!$('ytLink').value.trim()) return;
   $('ytAdd').disabled = true;
-  $('songMsg').textContent = 'Checking the video…';
-  const r = await addVideo($('ytLink').value);
+  $('songMsg').textContent = 'Checking the link…';
+  const r = await addVideo($('ytLink').value, (text) => { $('songMsg').textContent = text; });
   $('songMsg').textContent = r.text;
   if (r.ok) $('ytLink').value = '';
   $('ytAdd').disabled = false;

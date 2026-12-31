@@ -47,12 +47,13 @@
       <input id="files" type="file" multiple hidden accept=".txt,audio/*,video/mp4,video/webm,.mp4,.webm,.m4v,.mov,.mp3,.m4a,.ogg,.opus,.wav,.flac">
     </div>
     <form class="yt" id="ytForm">
-      <input id="ytLink" type="text" inputmode="url" autocomplete="off" placeholder="Paste a YouTube karaoke link" aria-label="YouTube karaoke link">
+      <input id="ytLink" type="text" inputmode="url" autocomplete="off" placeholder="Paste a song or playlist link" aria-label="YouTube song or playlist link">
       <button id="ytAdd">Add</button>
       <a href="https://www.youtube.com/results?search_query=80s+karaoke" target="_blank" rel="noopener">Find 80s karaoke on YouTube</a>
     </form>
-    <ul id="songList"></ul>
     <p id="songMsg" role="status"></p>
+    <input id="find" type="search" autocomplete="off" placeholder="Find a song" aria-label="Find a song" hidden>
+    <ul id="songList"></ul>
   </section>
 
   <footer>

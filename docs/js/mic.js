@@ -74,7 +74,8 @@ export class Mic {
     for (const v of this.buf) sum += v * v;
     const rms = Math.sqrt(sum / this.buf.length);
     if (this.bleed) this.bleed.push(rms);
-    if (rms > this.gate) this.loud = performance.now();
+    if (this.bleed) this.loud = 0; // that was the TV, not a singer
+    else if (rms > this.gate) this.loud = performance.now();
     const open = this.live && !this.bleed && performance.now() - this.loud < 220;
     if (open !== this.open) { this.open = open; this.talk.gain.setTargetAtTime(open ? 1 : 0, this.ctx.currentTime, open ? 0.008 : 0.05); }
     const hz = rms > this.gate ? detectPitch(this.buf, this.ctx.sampleRate) : null;

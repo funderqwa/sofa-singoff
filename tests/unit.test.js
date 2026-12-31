@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { builtinSongs, midi, syllables } from '../docs/js/songs.js';
 import { Scorer, VoiceScorer } from '../docs/js/scoring.js';
-import { parseYouTube } from '../docs/js/youtube.js';
+import { parsePlaylist, parseYouTube } from '../docs/js/youtube.js';
 import { detectPitch, hzToMidi, delayFromTrace } from '../docs/js/mic.js';
 import { parseUltraStar } from '../docs/js/ultrastar.js';
 
@@ -87,4 +87,10 @@ test('scoring without a known tune: singing beats sloppy singing, talking, droni
   assert.ok(out.sloppy < out.good * 0.75 && out.talk < 1500 && out.drone < 2000 && out.half < out.good * 0.6);
   assert.equal(new VoiceScorer().score(D, 60), 0);
   assert.ok(run('hard', (t, n) => n + rand(Math.floor(t / 0.6))).score(D) < out.sloppy);
+});
+
+test('YouTube playlist links', () => {
+  const id = 'PLgZRnMuRhwLSo6SNfyAaKLG7iyngSORN5';
+  for (const l of [`https://www.youtube.com/playlist?list=${id}`, `youtube.com/playlist?list=${id}&si=x`, `https://youtu.be/M7lc1UVf-VE?list=${id}`, `https://music.youtube.com/playlist?list=${id}`]) assert.equal(parsePlaylist(l), id, l);
+  for (const l of ['', `https://evil.example/playlist?list=${id}`, `https://notyoutube.com/playlist?list=${id}`, 'https://youtube.com/playlist?list=<b>', 'https://youtu.be/M7lc1UVf-VE']) assert.equal(parsePlaylist(l), null, l);
 });

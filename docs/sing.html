@@ -29,12 +29,13 @@
   <button id="sit" type="button">Sit this one out</button>
   <h2>Pick a song</h2>
   <form class="yt" id="ytForm">
-    <input id="ytLink" type="text" inputmode="url" autocomplete="off" placeholder="Paste a YouTube karaoke link" aria-label="YouTube karaoke link">
+    <input id="ytLink" type="text" inputmode="url" autocomplete="off" placeholder="Paste a song or playlist link" aria-label="YouTube song or playlist link">
     <button id="ytAdd">Add</button>
     <a href="https://www.youtube.com/results?search_query=80s+karaoke" target="_blank" rel="noopener">Find 80s karaoke on YouTube</a>
   </form>
   <p id="ytMsg" role="status"></p>
-  <ul id="pick"></ul>
+  <input id="find" type="search" autocomplete="off" placeholder="Find a song" aria-label="Find a song" hidden>
+    <ul id="pick"></ul>
   <button id="go" class="go" type="button">Start on the TV</button>
 </main>
 
