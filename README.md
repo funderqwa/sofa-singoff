@@ -33,6 +33,7 @@ video's tune, so it scores steady, in-tune singing and how much of the song you 
 A link to a whole **playlist** adds all its songs at once (YouTube shows other sites the first 200). It must be public or unlisted.
 YouTube blocks some playlists from opening on other sites, and mixes can't be added.
 Some videos can't be played on other sites; the game says so when you add them.
+YouTube may show ads first. The game waits, and scoring starts with the song.
 
 ## Your own songs
 

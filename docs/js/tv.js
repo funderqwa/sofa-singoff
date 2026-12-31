@@ -463,13 +463,13 @@ function tickVideo() {
     startTape();
   }
   if (!g.video) {
-    if (!g.begun) $('nowArtist').textContent = T - g.asked > 6000 ? "If the video hasn't started, press play on it" : 'Loading the video…';
+    if (!g.begun) $('nowArtist').textContent = T - g.asked > 6000 ? 'Ad playing? The song starts after it. If the video is stopped, press play' : 'Loading the video…';
     else if (!g.titled) { g.titled = true; $('nowArtist').textContent = g.song.artist; }
     if (g.running && step(g, (T - g.t0) / 1000)) return finish();
     return requestAnimationFrame(tickVideo);
   }
   const t = g.begun ? (T - g.begun) / 1000 : 0, list = [...g.entries.values()];
-  $('nowArtist').textContent = !g.begun ? (T - g.asked > 6000 ? "If the video hasn't started, press play on it" : 'Loading the video…') : T < g.begun + LISTEN ? "Don't sing yet: the phones are listening to the music" : '';
+  $('nowArtist').textContent = !g.begun ? (T - g.asked > 6000 ? 'Ad playing? The song starts after it. If the video is stopped, press play' : 'Loading the video…') : T < g.begun + LISTEN ? "Don't sing yet: the phones are listening to the music" : '';
   const longest = Math.max(...list.map((e) => e.scorer.voiced));
   for (const e of list) {
     if (e.p.bleed && T > g.begun + LISTEN - 250) { e.p.mic?.endBleed(1.8); e.p.bleed = false; }
